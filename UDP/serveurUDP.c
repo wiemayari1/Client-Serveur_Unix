@@ -51,7 +51,7 @@ int main(int argc, char *argv[])
     // Attente des demandes des clients
     while (1) {
 
-        if (recvfrom(sock, &n, sizeof(n), 0, (struct sockaddr *)&adrClient, &lgAdr) == -1) {
+        if (recvfrom(s, &n, sizeof(n), 0, (struct sockaddr *)&adrClient, &lgAdr) == -1) {
             perror("Erreur recvfrom");
             continue;
         }
@@ -70,7 +70,7 @@ int main(int argc, char *argv[])
         }
 
         // Envoi des nombres au client
-        if (sendto(sock, nombres, n * sizeof(int), 0, (struct sockaddr *)&adrClient, lgAdr) == -1) {
+        if (sendto(s, nombres, n * sizeof(int), 0, (struct sockaddr *)&adrClient, lgAdr) == -1) {
             perror("Erreur sendto");
         }
         else {
