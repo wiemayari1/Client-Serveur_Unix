@@ -39,15 +39,15 @@ $(BIN)/client_mono: TCP/Mono/client.c | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $<
 
 # --- TCP multiclient / monoserveur ---
-$(BIN)/serveur_multiclient: TCP/MultiClient_MonoServeur/serveur_multiclient.c | $(BIN)
+$(BIN)/serveur_multiclient: TCP/MultiClient_MonoServeur/serveur.c | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $<
-$(BIN)/client_multiclient: TCP/MultiClient_MonoServeur/client_multiclient.c | $(BIN)
+$(BIN)/client_multiclient: TCP/MultiClient_MonoServeur/client.c | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $<
 
 # --- TCP multiclient / multiserveur ---
-$(BIN)/serveur_multiserveur: TCP/MultiClient_MultiServeur/serveur_multiserveur.c | $(BIN)
+$(BIN)/serveur_multiserveur: TCP/MultiClient_MultiServeur/serveur.c | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $<
-$(BIN)/client_multiserveur: TCP/MultiClient_MultiServeur/client_multiserveur.c | $(BIN)
+$(BIN)/client_multiserveur: TCP/MultiClient_MultiServeur/client.c | $(BIN)
 	$(CC) $(CFLAGS) -o $@ $<
 
 # --- Compilation parametree par le nom du source ---
