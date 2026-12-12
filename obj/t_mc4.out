@@ -1,0 +1,36 @@
+Connexion reussie.
+Login : Mot de passe : Authentification reussie !
+
+===== MENU DES SERVICES =====
+1. Date et heure
+2. Liste des fichiers
+3. Contenu d'un fichier
+4. Duree de connexion
+5. Fin
+Votre choix : Repertoire (vide = courant) : 
+Resultat :
+Liste des fichiers de . :
+TCP
+Makefile
+README.md
+package-lock.json
+.gitignore
+UDP
+.
+bin
+..
+test.sh
+.git
+obj
+Interface
+
+
+===== MENU DES SERVICES =====
+1. Date et heure
+2. Liste des fichiers
+3. Contenu d'un fichier
+4. Duree de connexion
+5. Fin
+Votre choix : 
+Resultat :
+Fin de connexion.

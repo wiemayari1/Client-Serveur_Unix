@@ -3,7 +3,7 @@ import { ROLES } from "../model.js";
 
 const ROW_H = 66;
 const GAP = 10;
-const MAX_CHILDREN = 4;
+const MAX_CLIENTS = 4;
 const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function useWidth(ref) {
@@ -31,25 +31,24 @@ function buildRows({ proto, etape, port, net, connected }) {
   if (etape.multiService) {
     return ROLES.map((r, i) => ({ key: r.key, title: r.label, sub: `port ${p + i}`, pid: srv(r.key).pid, state: state(r.key) }));
   }
+  const anyOpen = net.clients.some((c) => c.connected);
   const parent = {
     key: "srv",
     title: etape.prog,
-    sub: etape.multiClient ? `:${p} · accept() + fork()` : `:${p} · un client à la fois`,
+    sub: `:${p}`,
     pid: srv("srv").pid,
-    state: connected && !etape.multiClient ? "busy" : state("srv"),
+    state: anyOpen && !etape.multiClient ? "busy" : state("srv"),
   };
   if (!etape.multiClient) {
-    const waiting = net.children.filter((c) => c.waiting).length;
+    const waiting = net.clients.filter((c) => c.waiting).length;
     return [{ ...parent, note: waiting ? `${waiting} en attente` : null }];
   }
-  const kids = net.children.filter((c) => c.pid);
-  const shown = [...kids.filter((c) => c.mine), ...kids.filter((c) => !c.mine)].slice(0, MAX_CHILDREN);
-  const rows = [parent, ...shown.map((c) => ({
-    key: `child:${c.pid}`, child: true, mine: c.mine, title: c.mine ? "fils · vous" : "fils",
-    sub: c.peerPort ? `client :${c.peerPort}` : "client", pid: c.pid, state: "busy",
-  }))];
-  if (kids.length > MAX_CHILDREN) rows.push({ key: "more", more: true, title: `+ ${kids.length - MAX_CHILDREN} autres fils`, sub: "", state: "busy" });
-  return rows;
+  // un emplacement par client : rempli dès que le serveur a fait le fork() de son fils
+  const many = net.clients.length > 1;
+  const slots = net.clients.map((c, i) => (c.connected
+    ? { key: `child:${c.id}`, child: true, title: many ? `fils · Client ${i + 1}` : "fils", sub: `client :${c.port}`, pid: c.child, state: "busy" }
+    : { key: `slot:${c.id}`, empty: true }));
+  return [parent, ...slots];
 }
 
 const wire = (w, y0, y1, back) => {
@@ -72,13 +71,27 @@ function Packet({ event, path, w }) {
   );
 }
 
-export default function Stage({ proto, etape, host, port, connected, net, event, mode, onPeer }) {
+export default function Stage({ proto, etape, host, port, connected, net, event, activeId, onSelect, onAddClient, onRemoveClient, onStart }) {
   const rows = buildRows({ proto, etape, port, net, connected });
   const H = rows.length * ROW_H + (rows.length - 1) * GAP;
   const wiresRef = useRef(null);
   const w = useWidth(wiresRef);
   const cy = H / 2;
   const yOf = (i) => i * (ROW_H + GAP) + ROW_H / 2;
+  const multiClientTcp = proto === "TCP" && etape.multiClient && !etape.multiService;
+  const multiServiceTcp = proto === "TCP" && !!etape.multiService;
+  const manyClients = proto === "TCP";
+  const down = rows.some((r) => r.state === "down");
+  const nbOpen = net.clients.filter((c) => c.connected).length;
+
+  // un cadre par client : chacun s'authentifie et utilise les services de son côté
+  const n = net.clients.length;
+  const clients = manyClients ? net.clients.map((c, i) => ({
+    ...c, num: i + 1,
+    // multiclient : aligné sur son fils ; multiservice : réparti sur la hauteur
+    y: multiClientTcp ? yOf(i + 1) : n === 1 ? cy : ROW_H / 2 + (i * (H - ROW_H)) / (n - 1),
+    row: i + 1,
+  })) : [];
 
   const fresh = event && event.proto === proto ? event : null;
   // l'éclat autour des nœuds ne dure qu'un instant après chaque message
@@ -90,70 +103,112 @@ export default function Stage({ proto, etape, host, port, connected, net, event,
     return () => clearTimeout(t);
   }, [fresh?.id]);
   let active = fresh ? rows.findIndex((r) => r.key === fresh.target) : -1;
-  if (fresh && active < 0) active = Math.max(0, rows.findIndex((r) => r.mine));
-  const multiService = proto === "TCP" && etape.multiService;
-  const isStream = proto === "TCP" && !multiService; // une connexion qui reste ouverte
+  if (fresh && active < 0) active = 0;
+  const origin = manyClients ? (clients.find((c) => c.id === fresh?.clientId) ?? clients[0]) : null;
+  const originY = origin ? origin.y : cy;
+  const multiService = multiServiceTcp;
+  const isMono = proto === "TCP" && !etape.multiClient;
 
   const note =
     proto === "UDP" ? "Datagrammes indépendants · aucune connexion"
-    : multiService ? (connected ? "Session ouverte · une connexion courte par service" : "Aucune connexion ouverte")
-    : connected ? "Connexion TCP établie" : "Aucune connexion ouverte";
+    : multiService ? (nbOpen ? `${nbOpen > 1 ? `${nbOpen} sessions ouvertes` : "Session ouverte"} · une connexion courte par service` : "Aucune connexion ouverte")
+    : nbOpen ? `${nbOpen} connexion${nbOpen > 1 ? "s" : ""} TCP établie${nbOpen > 1 ? "s" : ""}` : "Aucune connexion ouverte";
 
   return (
-    <section className={`stage ${proto.toLowerCase()}`} aria-label="Échange entre client et serveur">
+    <section className={`stage ${proto.toLowerCase()} ${manyClients ? "multi" : ""}`} aria-label="Échange entre client et serveur">
       <header className="stage-head">
         <span className="tag">{proto}</span>
         <span>{proto === "UDP" ? "sans connexion" : etape.label}</span>
         <span className="host">{host || "?"}</span>
         <span className="state">
-          {proto === "TCP" && mode === "demo" && etape.multiClient && !multiService && connected && (
-            <button className="ghost small" onClick={onPeer}>+ client</button>
+          {down && (
+            <button className="ghost small" onClick={onStart}>Démarrer le serveur</button>
           )}
-          {proto === "TCP" && mode === "demo" && !etape.multiClient && connected && (
-            <button className="ghost small" onClick={onPeer}>+ client en attente</button>
+          {manyClients && etape.multiClient && (
+            <button className="ghost small" onClick={onAddClient} disabled={n >= MAX_CLIENTS}>+ client</button>
           )}
           <span className="note">{note}</span>
         </span>
       </header>
 
       <div className="stage-body">
-        <div className={`node client ${pulse ? "on" : ""}`}>
-          <div className="l1"><b>Client</b><span className="pid">pid {net.clientPid ?? "—"}</span></div>
-          <div className="l2">
-            <span className="sub">
-              {mode === "ws" ? "passerelle" : "simulé"}
-              {net.clientPort && isStream && connected ? ` · :${net.clientPort}` : ""}
-            </span>
+        {manyClients ? (
+          <div className="clients" style={{ height: H }}>
+            {clients.map((c) => {
+              const sel = n > 1 && c.id === activeId;
+              return (
+                <div key={c.id}
+                  className={`node client ${sel ? "sel" : ""} ${c.connected ? "" : "idle"} ${pulse && fresh?.clientId === c.id ? "on" : ""}`}
+                  style={{ top: c.y - ROW_H / 2, height: ROW_H }}
+                  role={n > 1 ? "button" : undefined} tabIndex={n > 1 ? 0 : undefined} aria-pressed={n > 1 ? sel : undefined}
+                  onClick={() => onSelect?.(c.id)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect?.(c.id); } }}>
+                  <div className="l1">
+                    <b>{n > 1 ? `Client ${c.num}` : "Client"}</b>
+                    <span className="pid">pid {c.pid ?? "—"}</span>
+                    {n > 1 && !c.connected && (
+                      <button className="rm" title={`Supprimer le Client ${c.num}`} aria-label={`Supprimer le Client ${c.num}`}
+                        onClick={(e) => { e.stopPropagation(); onRemoveClient?.(c.id); }}
+                        onKeyDown={(e) => e.stopPropagation()}>×</button>
+                    )}
+                  </div>
+                  <div className="l2">
+                    <span className="sub">{c.connected && !multiService ? `:${c.port}` : ""}</span>
+                    {c.connected ? <span className="chip ok">session ✓</span>
+                      : c.waiting ? <span className="chip wait">en attente…</span>
+                      : <span className="chip idle">non connecté</span>}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          {proto === "TCP" && connected && <span className="chip ok">session ✓</span>}
-        </div>
+        ) : (
+          <div className={`node client ${pulse ? "on" : ""}`}>
+            <div className="l1"><b>Client</b><span className="pid">pid {net.clientPid ?? "—"}</span></div>
+          </div>
+        )}
 
         <div className="wires" ref={wiresRef} style={{ height: H }}>
           <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} aria-hidden="true">
-            {rows.map((r, i) => {
-              const on = pulse && i === active;
-              // fil plein = connexion TCP ouverte avec ce processus
-              const live = isStream && connected && (etape.multiClient ? r.mine : r.key === "srv");
-              const cls = ["wire", live ? "solid" : "", on ? "on" : ""].join(" ");
-              return <path key={r.key} d={wire(w, cy, yOf(i), false)} className={cls} />;
-            })}
+            {manyClients && !multiClientTcp
+              ? clients.flatMap((c) => rows.map((r, i) => (
+                  // monoclient : trait plein tant que la connexion reste ouverte ; multiservice : connexions courtes
+                  <path key={`${c.id}>${r.key}`} d={wire(w, c.y, yOf(i), false)}
+                    className={["wire", isMono && c.connected ? "solid" : "", pulse && fresh?.clientId === c.id && i === active ? "on" : ""].join(" ")} />
+                )))
+              : multiClientTcp
+              ? clients.flatMap((c) => {
+                  const mine = pulse && fresh?.clientId === c.id;
+                  // lien vers le serveur parent (accept) : pointillé
+                  const out = [<path key={`${c.id}>srv`} d={wire(w, c.y, yOf(0), false)} className={["wire", mine && active === 0 ? "on" : ""].join(" ")} />];
+                  // connexion établie avec son propre fils : trait plein
+                  if (c.connected) out.push(<path key={`${c.id}>fils`} d={wire(w, c.y, c.y, false)} className={["wire solid", mine && active === c.row ? "on" : ""].join(" ")} />);
+                  return out;
+                })
+              : rows.map((r, i) => {
+                  const on = pulse && i === active;
+                  // fil plein = connexion TCP ouverte avec ce processus
+                  const live = false;
+                  const cls = ["wire", live ? "solid" : "", on ? "on" : ""].join(" ");
+                  return <path key={r.key} d={wire(w, cy, yOf(i), false)} className={cls} />;
+                })}
             {fresh && active >= 0 && (
               <Packet key={fresh.id} event={fresh} w={w}
-                path={wire(w, cy, yOf(active), fresh.dir === "in")} />
+                path={wire(w, originY, yOf(active), fresh.dir === "in")} />
             )}
           </svg>
         </div>
 
         <div className="servers">
-          {rows.map((r, i) => (
-            <div key={r.key} className={`node server ${r.child ? "child" : ""} ${pulse && i === active ? "on" : ""} ${r.mine === false ? "other" : ""} ${r.state}`} style={{ height: ROW_H }}>
+          {rows.map((r, i) => r.empty ? <div key={r.key} style={{ height: ROW_H }} aria-hidden="true" /> : (
+            <div key={r.key} className={`node server ${r.child ? "child" : ""} ${pulse && i === active ? "on" : ""} ${r.state}`} style={{ height: ROW_H }}>
               <div className="l1">
                 <i className="dot" title={r.state === "down" ? "hors ligne" : r.state === "listen" ? "en écoute" : r.state === "busy" ? "occupé" : "état inconnu"} />
                 <b title={r.title}>{r.title}</b>
               </div>
               <div className="l2">
                 <span className="sub">{r.state === "down" ? "hors ligne · " : ""}{r.sub}{r.note ? ` · ${r.note}` : ""}</span>
-                {!r.more && <span className="pid">pid {r.pid ?? "—"}</span>}
+                <span className="pid">pid {r.pid ?? "—"}</span>
               </div>
             </div>
           ))}

@@ -1,17 +1,10 @@
-// Passerelle WebSocket <-> serveurs C.
-// Le navigateur ne peut pas ouvrir de socket brut : cette passerelle parle en JSON avec
-// l'interface et en binaire (les structures du code C) avec les vrais serveurs.
-//
-//   npm run gateway            ->  ws://127.0.0.1:8080
-//   PORT=9000 npm run gateway  ->  autre port
-import { WebSocketServer } from "ws";
+// Protocole réel avec les serveurs C du projet (structures binaires du code source).
+// Utilisé par un processus « client » (bridge/client.js) : un client = un processus.
 import net from "node:net";
 import dgram from "node:dgram";
 import os from "node:os";
 import { listeners, peers } from "./proc.js";
 
-const PORT = Number(process.env.PORT) || 8080;
-const HOST = process.env.GATEWAY_HOST || "127.0.0.1";
 const NMAX_UDP = 100;     // NMAX du serveur UDP
 const REPLY = 4096;       // NMAX des réponses TCP
 const TL = 50;            // login / mot de passe
@@ -21,7 +14,7 @@ const FILE_OF = { time: 1, ls: 2, cat: 3, uptime: 4 };
 const ROLES = ["auth", "time", "ls", "cat", "uptime"];
 
 /* ------------------------------ utilitaires ------------------------------ */
-class Fail extends Error {}
+export class Fail extends Error {}
 const now = () => Number(process.hrtime.bigint() / 1000n) / 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -34,12 +27,12 @@ const cstr = (buf) => {
   const i = buf.indexOf(0);
   return buf.subarray(0, i < 0 ? buf.length : i).toString("utf8").replace(/\s+$/, "");
 };
-function checkPort(p, extra = 0) {
+export function checkPort(p, extra = 0) {
   const n = Number(p);
   if (!Number.isInteger(n) || n < 1 || n + extra > 65535) throw new Fail(`Port invalide : ${p}`);
   return n;
 }
-function explain(e, host, port) {
+export function explain(e, host, port) {
   if (e instanceof Fail) return e.message;
   switch (e?.code) {
     case "ECONNREFUSED": return `Connexion refusée sur ${host}:${port}. Le serveur est-il lancé ?`;
@@ -131,11 +124,10 @@ function serversFor(etape, port) {
   return { srv: { port, ...listeners([port])[port] } };
 }
 
-function childrenOf(s) {
-  if (s.etape !== "multiclient") return [];
-  return peers(s.port)
-    .filter((p) => p.pid)
-    .map((p) => ({ pid: p.pid, peerPort: p.peerPort, mine: p.peerPort === s.sock?.localPort }));
+// PID du fils créé par le serveur (fork) pour cette connexion : celui qui possède l'autre bout du socket.
+function childPidOf(etape, port, sock) {
+  if (etape !== "multiclient" || !sock) return null;
+  return peers(port).find((p) => p.pid && p.peerPort === sock.localPort)?.pid ?? null;
 }
 
 async function tcpConnect(s, { host, port, user, password, etape }) {
@@ -160,17 +152,16 @@ async function tcpConnect(s, { host, port, user, password, etape }) {
       sock.destroy();
       if (r.readInt32BE(0) === 0) throw new Fail("Identifiants refusés par le serveur.");
       Object.assign(s, { etape, host, port, token: Buffer.from(r.subarray(4, 8)), debut: Buffer.from(r.subarray(8, 16)), sock: null, rd: null });
-      return { ms: now() - t0, bytesOut: 100, bytesIn: 16, clientPid: process.pid, clientPort, servers: serversFor(etape, port), children: [] };
+      return { ms: now() - t0, bytesOut: 100, bytesIn: 16, clientPid: process.pid, clientPort, servers: serversFor(etape, port) };
     }
-    const r = await rd.read(4, 6000, wait);
+    const r = await rd.read(4, etape === "mono" ? 20000 : 6000, wait);
     const ok = etape === "mono" ? (LE ? r.readInt32LE(0) : r.readInt32BE(0)) : r.readInt32BE(0);
     if (ok === 0) throw new Fail("Identifiants refusés par le serveur.");
     Object.assign(s, { etape, host, port, sock, rd });
     sock.on("close", () => { if (s.sock === sock) s.sock = null; });
     await sleep(30); // laisse le fils du serveur apparaître dans /proc
-    const children = childrenOf(s);
-    const mine = children.find((c) => c.mine);
-    return { ms: now() - t0, bytesOut: 100, bytesIn: 4, clientPid: process.pid, clientPort: sock.localPort, serverPid: mine?.pid ?? serversFor(etape, port).srv.pid, servers: serversFor(etape, port), children };
+    s.childPid = childPidOf(etape, port, sock);
+    return { ms: now() - t0, bytesOut: 100, bytesIn: 4, clientPid: process.pid, clientPort: sock.localPort, childPid: s.childPid, serverPid: s.childPid ?? serversFor(etape, port).srv.pid, servers: serversFor(etape, port) };
   } catch (e) {
     sock.destroy();
     throw new Fail(explain(e, host, port));
@@ -213,16 +204,17 @@ async function tcpCall(s, { service, arg }) {
   try {
     s.sock.write(withParam ? Buffer.concat([head, param]) : head);
     const out = await s.rd.read(REPLY, 6000, gone);
-    const children = childrenOf(s);
-    return { output: cstr(out), ms: now() - t0, bytesOut: withParam ? 104 : 4, bytesIn: REPLY, serverPid: children.find((c) => c.mine)?.pid ?? null, children };
+    return { output: cstr(out), ms: now() - t0, bytesOut: withParam ? 104 : 4, bytesIn: REPLY, serverPid: s.childPid ?? null, servers: serversFor(s.etape, s.port) };
   } catch (e) {
     throw new Fail(explain(e, s.host, s.port));
   }
 }
 
 async function tcpClose(s, silent = false) {
+  if (s.etape === "multiservice") { s.etape = null; s.token = s.debut = null; return {}; }
   const { sock, rd, etape } = s;
   s.sock = s.rd = null;
+  s.childPid = null;
   if (!sock || sock.destroyed) return {};
   try {
     const b = Buffer.alloc(4);
@@ -235,57 +227,23 @@ async function tcpClose(s, silent = false) {
 }
 
 // État des serveurs vu depuis la machine de la passerelle (local uniquement).
-function probe({ proto, host, port, etape }) {
+export function probe({ proto, host, port, etape }) {
   const local = ["localhost", "127.0.0.1", "::1", "0.0.0.0", os.hostname()].includes(String(host));
   port = checkPort(port, proto === "tcp" && etape === "multiservice" ? 4 : 0);
-  if (!local) return { servers: {}, children: [], remote: true, clientPid: process.pid };
+  if (!local) return { servers: {}, remote: true, clientPid: process.pid };
   if (proto === "udp") return { servers: { udp: { port, ...listeners([port], "udp")[port] } }, clientPid: process.pid };
   return { servers: serversFor(etape, port), clientPid: process.pid };
 }
 
-/* ------------------------------ WebSocket ------------------------------- */
-const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
-const wss = new WebSocketServer({
-  host: HOST,
-  port: PORT,
-  // un site web quelconque ne doit pas pouvoir piloter la passerelle
-  verifyClient: ({ origin }) => !origin || LOCAL_ORIGIN.test(origin),
-});
 
-wss.on("connection", (ws) => {
-  const s = { etape: null, sock: null, rd: null };
-  let chain = Promise.resolve();
-
-  async function handle(m) {
-    switch (m.type) {
-      case "udp": return udp(m);
-      case "tcp_connect": return tcpConnect(s, m);
-      case "tcp_call": return tcpCall(s, m);
-      case "tcp_close": return tcpClose(s);
-      case "probe": {
-        const r = probe(m);
-        if (m.proto === "tcp" && m.etape === "multiclient" && s.sock) r.children = childrenOf(s);
-        else if (m.proto === "tcp" && m.etape === "multiclient") r.children = peers(checkPort(m.port)).filter((p) => p.pid).map((p) => ({ pid: p.pid, peerPort: p.peerPort, mine: false }));
-        return r;
-      }
-      default: throw new Fail("Requête inconnue.");
-    }
+// Une requête JSON de l'interface -> un échange réel avec les serveurs C.
+export function handle(s, m) {
+  switch (m.type) {
+    case "udp": return udp(m);
+    case "tcp_connect": return tcpConnect(s, m);
+    case "tcp_call": return tcpCall(s, m);
+    case "tcp_close": return tcpClose(s);
+    case "probe": return probe(m);
+    default: throw new Fail("Requête inconnue.");
   }
-
-  ws.on("message", (raw) => {
-    let m;
-    try { m = JSON.parse(raw); } catch { return; }
-    chain = chain.then(async () => {
-      let reply;
-      try { reply = await handle(m); } catch (e) { reply = { error: explain(e, m.host, m.port) }; }
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: m.id, ...reply }));
-    });
-  });
-  ws.on("close", () => { s.sock?.destroy(); });
-});
-
-wss.on("listening", () => console.log(`Passerelle prête : ws://${HOST}:${PORT}`));
-wss.on("error", (e) => {
-  console.error(e.code === "EADDRINUSE" ? `Le port ${PORT} est déjà utilisé (PORT=9000 npm run gateway).` : e.message);
-  process.exit(1);
-});
+}

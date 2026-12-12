@@ -13,18 +13,16 @@ const stamp = () => {
 };
 
 export default function App() {
-  const [mode, setMode] = useState("demo");
-  const [wsUrl, setWsUrl] = useState("ws://127.0.0.1:8080");
   const [host, setHost] = useState("localhost");
   const [udpPort, setUdpPort] = useState("5000");
   const [tcpPort, setTcpPort] = useState("6000");
   const [etapeId, setEtapeId] = useState("multiservice");
   const [tab, setTab] = useState("tcp");
-  const [tcpUp, setTcpUp] = useState(false);
+  const [activeId, setActiveId] = useState(null);
+  const [link, setLink] = useState("idle");
   const [last, setLast] = useState(null);
   const [trace, setTrace] = useState([]);
   const [net, setNetState] = useState(NET0);
-  const [link, setLink] = useState("idle");
   const nextId = useRef(0);
 
   const emit = useCallback((e) => {
@@ -37,7 +35,7 @@ export default function App() {
     servers: patch.servers ? { ...n.servers, ...patch.servers } : n.servers,
   })), []);
 
-  const transport = useMemo(() => createTransport(mode, wsUrl, emit, setNet, setLink), [mode, wsUrl, emit, setNet]);
+  const transport = useMemo(() => createTransport(emit, setNet, setLink), [emit, setNet]);
   useEffect(() => {
     setNetState(NET0);
     setLink("idle");
@@ -45,18 +43,26 @@ export default function App() {
     return () => transport.dispose?.();
   }, [transport]);
 
+  // changer d'étape repart d'un seul client
+  useEffect(() => { transport.reset?.(); }, [transport, etapeId]);
+
+  const tcpUp = net.clients.some((c) => c.connected);
+  const activeClient = net.clients.find((c) => c.id === activeId) ?? net.clients[0];
+  const addClient = () => { const id = transport.addClient?.(); if (id) setActiveId(id); };
+
   const etape = ETAPES.find((e) => e.id === etapeId);
   const proto = tab === "udp" ? "UDP" : "TCP";
   const port = tab === "udp" ? udpPort : tcpPort;
 
-  // PID et état des serveurs : relevés au changement de réglage, puis toutes les 3 s (passerelle)
+  // PID et état des vrais serveurs : relevés au changement de réglage, puis toutes les 3 s
+  const probeArgs = { proto: tab, host, port, etape: etapeId };
+  const probeNow = useCallback(() => transport.probe(probeArgs), [transport, tab, host, port, etapeId]);
   useEffect(() => {
-    const args = { proto: tab, host, port, etape: etapeId };
-    const run = () => transport.probe(args);
-    const first = setTimeout(run, 250);
-    const poll = mode === "ws" ? setInterval(run, 3000) : null;
-    return () => { clearTimeout(first); if (poll) clearInterval(poll); };
-  }, [transport, mode, tab, host, port, etapeId]);
+    const first = setTimeout(probeNow, 250);
+    const poll = setInterval(probeNow, 3000);
+    return () => { clearTimeout(first); clearInterval(poll); };
+  }, [probeNow]);
+  const startServer = () => transport.start(probeArgs).catch((e) => setNetState((n) => ({ ...n, notice: e.message })));
 
   const ports = etape.multiService && tab === "tcp" && Number(tcpPort) ? `${tcpPort}–${Number(tcpPort) + 4}` : null;
 
@@ -71,26 +77,9 @@ export default function App() {
             TCP <small>{tcpUp ? "session ouverte" : "avec connexion"}</small>
           </button>
         </div>
-        <div className="mode">
-          {mode === "ws" && (
-            <span className={`gw ${link}`} role="status">
-              <i className="dot" />
-              {link === "ok" ? "passerelle connectée" : link === "down" ? "passerelle injoignable" : "connexion…"}
-            </span>
-          )}
-          <div className="seg" role="group" aria-label="Mode de connexion">
-            <button aria-pressed={mode === "demo"} onClick={() => setMode("demo")}>Démo</button>
-            <button aria-pressed={mode === "ws"} onClick={() => setMode("ws")}>Passerelle</button>
-          </div>
-        </div>
       </header>
 
       <section className="settings" aria-label="Paramètres de connexion">
-        {mode === "ws" && (
-          <label className="wide">Passerelle WebSocket
-            <input value={wsUrl} onChange={(e) => setWsUrl(e.target.value)} spellCheck="false" />
-          </label>
-        )}
         <label>Hôte du serveur
           <input value={host} onChange={(e) => setHost(e.target.value)} spellCheck="false" disabled={tcpUp} />
         </label>
@@ -112,19 +101,29 @@ export default function App() {
         )}
       </section>
 
+      {(link === "down" || net.notice) && (
+        <p className="error" role="alert">
+          {link === "down" ? "Pont vers les serveurs C indisponible : lancez l’interface avec « npm run dev »." : net.notice}
+        </p>
+      )}
+
       <Stage
         proto={proto} etape={etape} host={host} port={port}
-        connected={tab === "tcp" && tcpUp} net={net} event={last} mode={mode}
-        onPeer={() => transport.addPeer?.(etapeId)}
+        connected={tab === "tcp" && tcpUp} net={net} event={last}
+        activeId={activeClient?.id} onSelect={setActiveId} onAddClient={addClient} onRemoveClient={(id) => transport.removeClient?.(id)} onStart={startServer}
       />
 
       <main>
         <div hidden={tab !== "udp"}><UdpPanel transport={transport} host={host} port={udpPort} /></div>
         <div hidden={tab !== "tcp"}>
-          <TcpPanel
-            transport={transport} demo={mode === "demo"} host={host} port={tcpPort}
-            etape={etape} services={SERVICES} onState={setTcpUp}
-          />
+          {net.clients.map((c, i) => (
+            <div key={c.id} hidden={c.id !== activeClient?.id}>
+              <TcpPanel
+                transport={transport} clientId={c.id} label={etape.multiClient ? `Client ${i + 1}` : null}
+                host={host} port={tcpPort} etape={etape} services={SERVICES}
+              />
+            </div>
+          ))}
         </div>
       </main>
 

@@ -61,7 +61,7 @@ export default function UdpPanel({ transport, host, port }) {
                 <h3>Échanges précédents</h3>
                 <ul>
                   {runs.slice(1).map((r) => (
-                    <li key={r.id}>n = {r.n} : {r.numbers.slice(0, 8).join(", ")}{r.numbers.length > 8 ? "…" : ""}</li>
+                    <li key={r.id}>n = {r.n} : {r.numbers.join(", ")}</li>
                   ))}
                 </ul>
               </div>

@@ -5,9 +5,9 @@ const fmt = (s) => `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 6
 // réponses d'erreur renvoyées en texte par les serveurs C
 const isError = (t) => /^(Acces refuse|Erreur |Impossible|Choix invalide|Nom de fichier manquant)/.test(t);
 
-export default function TcpPanel({ transport, demo, host, port, etape, services, onState }) {
-  const [user, setUser] = useState(demo ? "admin" : "");
-  const [password, setPassword] = useState(demo ? "1234" : "");
+export default function TcpPanel({ transport, clientId, label, host, port, etape, services }) {
+  const [user, setUser] = useState("admin");
+  const [password, setPassword] = useState("1234");
   const [session, setSession] = useState(null); // { start }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -17,7 +17,6 @@ export default function TcpPanel({ transport, demo, host, port, etape, services,
   const [, setTick] = useState(0);
   const screen = useRef(null);
 
-  useEffect(() => onState(!!session), [session, onState]);
   useEffect(() => {
     if (!session) return;
     const t = setInterval(() => setTick((x) => x + 1), 1000);
@@ -32,7 +31,7 @@ export default function TcpPanel({ transport, demo, host, port, etape, services,
     setBusy(true);
     setError("");
     try {
-      await transport.connect({ host, port, user, password, etape: etape.id });
+      await transport.connect({ clientId, host, port, user, password, etape: etape.id });
       setSession({ start: Date.now() });
       setChoice(services[0].id);
       setArg("");
@@ -48,7 +47,7 @@ export default function TcpPanel({ transport, demo, host, port, etape, services,
     const svc = services.find((s) => s.id === choice);
     setBusy(true);
     try {
-      const r = await transport.call(svc.id, svc.arg ? arg : undefined);
+      const r = await transport.call(clientId, svc.id, svc.arg ? arg : undefined);
       setOut((o) => [{ id: Date.now(), cmd: svc.label + (svc.arg ? ` (${arg || "."})` : ""), text: r.output, bad: isError(r.output) }, ...o]);
     } catch (err) {
       setOut((o) => [{ id: Date.now(), cmd: svc.label, text: err.message, bad: true }, ...o]);
@@ -59,7 +58,7 @@ export default function TcpPanel({ transport, demo, host, port, etape, services,
 
   async function logout() {
     setBusy(true);
-    try { await transport.close(); } catch { /* connexion déjà coupée */ }
+    try { await transport.close(clientId); } catch { /* connexion déjà coupée */ }
     setSession(null);
     setBusy(false);
   }
@@ -73,6 +72,7 @@ export default function TcpPanel({ transport, demo, host, port, etape, services,
     return (
       <div className="panel tcp">
         <form className="login" onSubmit={login}>
+          {label && <h2 className="who">Connexion · {label}</h2>}
           <label>Nom d’utilisateur
             <input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" required />
           </label>
@@ -93,7 +93,7 @@ export default function TcpPanel({ transport, demo, host, port, etape, services,
     <div className="panel tcp session">
       <div className="col controls">
         <div className="sess-head">
-          <h2>Services</h2>
+          <h2>Services{label ? ` · ${label}` : ""}</h2>
           <span className="timer" title="Durée de la session côté client">{fmt(elapsed)}</span>
         </div>
         <ul className="menu" role="radiogroup" aria-label="Services du serveur">

@@ -31,11 +31,11 @@ export function requestSize(etape, service) {
   return service === "ls" || service === "cat" ? 104 : 4;
 }
 
-// Clé de la ligne « serveur » visée par un échange.
-export function targetKey(etape, service, childPid) {
+// Clé de la ligne « serveur » visée par un échange (en multiclient : le fils du client).
+export function targetKey(etape, service, clientId) {
   if (etape === "multiservice") return service ?? "auth";
-  if (etape === "multiclient" && childPid) return `child:${childPid}`;
+  if (etape === "multiclient" && clientId != null) return `child:${clientId}`;
   return "srv";
 }
 
-export const NET0 = { clientPid: null, clientPort: null, servers: {}, children: [] };
+export const NET0 = { clientPid: null, clientPort: null, servers: {}, clients: [], notice: "" };
