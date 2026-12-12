@@ -1,21 +1,3 @@
-/*
- * serveur_multiserveur.c -- Multiclient / Multiserveur (multiservice)
- *
- * Le programme lance 5 serveurs independants (5 processus), chacun sur son
- * propre port et chacun parallele (un fils par connexion) :
- *
- *      port       : serveur d'authentification
- *      port + 1   : service date et heure
- *      port + 2   : service liste des fichiers
- *      port + 3   : service contenu d'un fichier
- *      port + 4   : service duree de connexion
- *
- * Le serveur d'authentification renvoie un jeton de session et l'heure de
- * debut de session ; les serveurs de service refusent toute requete qui ne
- * porte pas ce jeton.
- *
- * Usage : ./serveur_multiserveur port
- */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,41 +15,39 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-#define NMAX 4096          /* taille d'une reponse du serveur */
-#define TL   50            /* taille login / mot de passe     */
+/* constantes */
+#define NMAX 4096
+#define TL   50
 #define LOGIN_ATTENDU "admin"
 #define MDP_ATTENDU   "1234"
 
-/* Numeros des services (= choix du menu) */
 #define SRV_DATE    1
 #define SRV_LISTE   2
 #define SRV_FICHIER 3
 #define SRV_DUREE   4
 #define SRV_FIN     5
-#define TP   104           /* taille du parametre d'une requete */
+#define TP   104
 
-/* ---- Messages echanges (tailles fixes, identiques cote client et serveur) ---- */
+/* messages */
 typedef struct {
     char login[TL];
     char password[TL];
 } t_auth;
 
-typedef struct {            /* reponse du serveur d'authentification */
-    int32_t ok;             /* 1 = accepte, 0 = refuse (ordre reseau) */
-    int32_t token;          /* jeton de session (ordre reseau)        */
-    int64_t debut;          /* debut de session, time_t (big endian)  */
+typedef struct {
+    int32_t ok;
+    int32_t token;
+    int64_t debut;
 } t_rep_auth;
 
 typedef struct {
-    int32_t choix;          /* service demande (ordre reseau)         */
-    int32_t token;          /* jeton de session (ordre reseau)        */
-    int64_t debut;          /* debut de session (big endian)          */
-    char    param[TP];      /* repertoire ou nom de fichier           */
+    int32_t choix;
+    int32_t token;
+    int64_t debut;
+    char    param[TP];
 } t_requete;
 
-/* ---- Lecture / ecriture completes sur un flux TCP ----
- * read() peut rendre moins d'octets que demande : on boucle.
- * Retournent 0 si tout est transfere, -1 sinon (erreur ou fin de flux). */
+/* lecture et ecriture completes */
 static int lire_tout(int fd, void *buf, size_t n)
 {
     size_t lu = 0;
@@ -97,12 +77,7 @@ static int ecrire_tout(int fd, const void *buf, size_t n)
     return 0;
 }
 
-/* ---- Services du serveur ----
- * param doit etre termine par '\0'. reponse : tampon de NMAX octets.
- * Retourne 1 si le client demande la fin, 0 sinon. */
-
-/* Refuse les chemins absolus et les ".." : le client ne peut lire que
- * sous le repertoire de lancement du serveur. */
+/* services */
 static int chemin_autorise(const char *p)
 {
     if (p[0] == '/') return 0;
@@ -117,6 +92,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
 
     switch (choix) {
 
+    /* date et heure */
     case SRV_DATE: {
         struct tm tm;
         char buf[64];
@@ -126,6 +102,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
+    /* liste des fichiers */
     case SRV_LISTE: {
         const char *rep = param[0] ? param : ".";
         if (!chemin_autorise(rep)) {
@@ -153,6 +130,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
+    /* contenu d'un fichier */
     case SRV_FICHIER: {
         struct stat st;
         if (param[0] == '\0') {
@@ -176,11 +154,13 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
+    /* duree de connexion */
     case SRV_DUREE:
         snprintf(reponse, NMAX, "Duree de connexion : %.0f secondes",
                  difftime(maintenant, debut));
         break;
 
+    /* fin */
     case SRV_FIN:
         strcpy(reponse, "Fin de connexion.");
         return 1;
@@ -191,7 +171,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
     return 0;
 }
 
-/* ---- Processus fils termines : on les recupere (pas de zombies) ---- */
+/* signaux */
 static void gestionnaire_sigchld(int sig)
 {
     int sauve = errno;
@@ -209,10 +189,10 @@ static void installer_signaux(void)
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_RESTART;
     sigaction(SIGCHLD, &sa, NULL);
-    signal(SIGPIPE, SIG_IGN);   /* ecrire vers un client parti ne tue pas le serveur */
+    signal(SIGPIPE, SIG_IGN);
 }
 
-/* ---- Socket d'ecoute : socket + bind + listen. Retourne -1 si erreur ---- */
+/* socket d'ecoute */
 static int creer_socket_ecoute(int port)
 {
     struct sockaddr_in adr;
@@ -240,14 +220,15 @@ static int creer_socket_ecoute(int port)
     return s;
 }
 
-#define NB_ROLES 5      /* 0 = authentification, 1..4 = services */
+/* roles des serveurs */
+#define NB_ROLES 5
 
 static const char *NOMS[NB_ROLES] = {
     "authentification", "date/heure", "liste des fichiers",
     "contenu d'un fichier", "duree de connexion"
 };
 
-/* Serveur d'authentification : une connexion = une demande. */
+/* serveur d'authentification */
 static void traiter_auth(int c, int32_t token)
 {
     t_auth a;
@@ -271,7 +252,7 @@ static void traiter_auth(int c, int32_t token)
     ecrire_tout(c, &r, sizeof(r));
 }
 
-/* Serveur d'un service : une connexion = une requete. */
+/* serveur de service */
 static void traiter_requete(int c, int role, int32_t token)
 {
     t_requete rq;
@@ -293,7 +274,7 @@ static void traiter_requete(int c, int role, int32_t token)
     ecrire_tout(c, reponse, NMAX);
 }
 
-/* Boucle d'un serveur : accept() puis fork() par connexion. */
+/* boucle d'un serveur */
 static void boucle_serveur(int ecoute, int role, int32_t token)
 {
     installer_signaux();
@@ -328,6 +309,7 @@ static void boucle_serveur(int ecoute, int role, int32_t token)
     }
 }
 
+/* programme principal */
 int main(int argc, char *argv[])
 {
     int ecoute[NB_ROLES];
@@ -342,13 +324,11 @@ int main(int argc, char *argv[])
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGPIPE, SIG_IGN);
 
-    /* Jeton de session partage par les 5 serveurs (herite par fork). */
     srand((unsigned)time(NULL) ^ (unsigned)getpid());
     int32_t token = (int32_t)(((uint32_t)rand() << 8) ^ (uint32_t)rand());
     if (token == 0) token = 1;
 
-    /* On cree toutes les sockets avant de forker : une erreur de port
-     * est detectee tout de suite. */
+    /* sockets d'ecoute */
     for (r = 0; r < NB_ROLES; r++) {
         ecoute[r] = creer_socket_ecoute(port + r);
         if (ecoute[r] == -1) {
@@ -361,6 +341,7 @@ int main(int argc, char *argv[])
     for (r = 0; r < NB_ROLES; r++)
         printf("  port %d -> %s\n", port + r, NOMS[r]);
 
+    /* un processus par serveur */
     for (r = 0; r < NB_ROLES; r++) {
         pid_t pid = fork();
         if (pid == -1) {
@@ -378,7 +359,7 @@ int main(int argc, char *argv[])
     for (r = 0; r < NB_ROLES; r++)
         close(ecoute[r]);
 
-    /* Le pere attend ses 5 serveurs (Ctrl-C les arrete tous). */
+    /* attente des fils */
     while (wait(NULL) > 0 || errno == EINTR)
         ;
     return 0;

@@ -1,8 +1,3 @@
-/*
- * client_multiclient.c -- client du serveur parallele (Multiclient / Monoserveur)
- *
- * Usage : ./client_multiclient nom_serveur port
- */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,33 +11,39 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-#define NMAX 4096          /* taille d'une reponse du serveur */
-#define TL   50            /* taille login / mot de passe     */
+/* constantes */
+#define NMAX 4096
+#define TL   50
 #define LOGIN_ATTENDU "admin"
 #define MDP_ATTENDU   "1234"
 
-/* Numeros des services (= choix du menu) */
 #define SRV_DATE    1
 #define SRV_LISTE   2
 #define SRV_FICHIER 3
 #define SRV_DUREE   4
 #define SRV_FIN     5
-#define TP   100           /* taille du parametre d'une requete */
+#define TP   104
 
-/* ---- Messages echanges (tailles fixes, identiques cote client et serveur) ---- */
+/* messages */
 typedef struct {
     char login[TL];
     char password[TL];
 } t_auth;
 
 typedef struct {
-    int32_t choix;          /* service demande (ordre reseau) */
-    char    param[TP];      /* repertoire ou nom de fichier   */
+    int32_t ok;
+    int32_t token;
+    int64_t debut;
+} t_rep_auth;
+
+typedef struct {
+    int32_t choix;
+    int32_t token;
+    int64_t debut;
+    char    param[TP];
 } t_requete;
 
-/* ---- Lecture / ecriture completes sur un flux TCP ----
- * read() peut rendre moins d'octets que demande : on boucle.
- * Retournent 0 si tout est transfere, -1 sinon (erreur ou fin de flux). */
+/* lecture et ecriture completes */
 static int lire_tout(int fd, void *buf, size_t n)
 {
     size_t lu = 0;
@@ -72,7 +73,7 @@ static int ecrire_tout(int fd, const void *buf, size_t n)
     return 0;
 }
 
-/* ---- Connexion a un serveur : socket + connect. Retourne -1 si erreur ---- */
+/* connexion */
 static int connecter_serveur(const char *hote, int port)
 {
     struct sockaddr_in adr;
@@ -97,7 +98,7 @@ static int connecter_serveur(const char *hote, int port)
     return s;
 }
 
-/* ---- Saisie clavier ---- */
+/* saisie clavier */
 static void lire_ligne(const char *invite, char *dst, size_t n)
 {
     printf("%s", invite);
@@ -109,7 +110,7 @@ static void lire_ligne(const char *invite, char *dst, size_t n)
     dst[strcspn(dst, "\n")] = '\0';
 }
 
-static int lire_entier(const char *invite)      /* -1 si saisie invalide */
+static int lire_entier(const char *invite)
 {
     char buf[32], *fin;
     lire_ligne(invite, buf, sizeof(buf));
@@ -118,11 +119,12 @@ static int lire_entier(const char *invite)      /* -1 si saisie invalide */
     return (int)v;
 }
 
+/* programme principal */
 int main(int argc, char *argv[])
 {
-    int s, choix;
-    int32_t auth;
+    int s, choix, port;
     t_auth a;
+    t_rep_auth ra;
     t_requete rq;
     char reponse[NMAX];
 
@@ -130,33 +132,32 @@ int main(int argc, char *argv[])
         printf("Usage : %s nom_serveur port\n", argv[0]);
         exit(1);
     }
-
+    port = atoi(argv[2]);
     signal(SIGPIPE, SIG_IGN);
 
-    s = connecter_serveur(argv[1], atoi(argv[2]));
-    if (s == -1)
-        exit(1);
-    printf("Connexion reussie.\n");
-
-    /* Authentification */
+    /* authentification */
     memset(&a, 0, sizeof(a));
     lire_ligne("Login : ", a.login, TL);
     lire_ligne("Mot de passe : ", a.password, TL);
 
+    s = connecter_serveur(argv[1], port);
+    if (s == -1)
+        exit(1);
     if (ecrire_tout(s, &a, sizeof(a)) < 0 ||
-        lire_tout(s, &auth, sizeof(auth)) < 0) {
+        lire_tout(s, &ra, sizeof(ra)) < 0) {
         printf("Erreur de communication.\n");
         close(s);
         return 1;
     }
-    if (ntohl(auth) == 0) {
+    close(s);
+
+    if (ntohl(ra.ok) == 0) {
         printf("Authentification refusee.\n");
-        close(s);
         return 0;
     }
     printf("Authentification reussie !\n");
 
-    /* Menu des services */
+    /* menu */
     do {
         printf("\n===== MENU DES SERVICES =====\n");
         printf("1. Date et heure\n");
@@ -167,26 +168,41 @@ int main(int argc, char *argv[])
 
         choix = lire_entier("Votre choix : ");
         if (choix == -1 && feof(stdin))
-            choix = SRV_FIN;                    /* entree fermee : on quitte proprement */
+            choix = SRV_FIN;
+
+        if (choix == SRV_FIN)
+            break;
+        if (choix < SRV_DATE || choix > SRV_DUREE) {
+            printf("Choix invalide.\n");
+            continue;
+        }
 
         memset(&rq, 0, sizeof(rq));
         rq.choix = htonl(choix);
-
+        rq.token = ra.token;
+        rq.debut = ra.debut;
         if (choix == SRV_LISTE)
             lire_ligne("Repertoire (vide = courant) : ", rq.param, TP);
         else if (choix == SRV_FICHIER)
             lire_ligne("Nom du fichier : ", rq.param, TP);
 
+        s = connecter_serveur(argv[1], port + choix);
+        if (s == -1) {
+            printf("Service indisponible.\n");
+            continue;
+        }
         if (ecrire_tout(s, &rq, sizeof(rq)) < 0 ||
             lire_tout(s, reponse, NMAX) < 0) {
             printf("Serveur deconnecte.\n");
-            break;
+            close(s);
+            continue;
         }
+        close(s);
         reponse[NMAX - 1] = '\0';
         printf("\nResultat :\n%s\n", reponse);
 
-    } while (choix != SRV_FIN);
+    } while (1);
 
-    close(s);
+    printf("Fin de connexion.\n");
     return 0;
 }

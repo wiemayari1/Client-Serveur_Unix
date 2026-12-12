@@ -1,4 +1,3 @@
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -18,13 +17,13 @@ int main(int argc, char *argv[])
     struct sockaddr_in adrServeur, adrClient;
     socklen_t lgAdr = sizeof(adrClient);
 
-    // Vérification des arguments
+    /* arguments */
     if (argc != 2) {
         printf("Usage : %s port\n", argv[0]);
         exit(1);
     }
 
-    // Création de la socket UDP
+    /* socket */
     s = socket(AF_INET, SOCK_DGRAM, 0);
 
     if (s == -1) {
@@ -32,12 +31,11 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    // Préparation de l'adresse du serveur
+    /* adresse et bind */
     adrServeur.sin_family = AF_INET;
     adrServeur.sin_addr.s_addr = INADDR_ANY;
     adrServeur.sin_port = htons(atoi(argv[1]));
 
-    // Association de la socket au port
     if (bind(s, (struct sockaddr *)&adrServeur, sizeof(adrServeur)) == -1) {
         perror("Erreur bind");
         close(s);
@@ -46,9 +44,9 @@ int main(int argc, char *argv[])
 
     srand(time(NULL));
 
+    /* boucle principale */
     printf("Serveur UDP en attente...\n");
 
-    // Attente des demandes des clients
     while (1) {
 
         if (recvfrom(s, &n, sizeof(n), 0, (struct sockaddr *)&adrClient, &lgAdr) == -1) {
@@ -58,18 +56,17 @@ int main(int argc, char *argv[])
 
         printf("Nombre reçu : %d\n", n);
 
-        // Vérification de n
         if (n < 1 || n > NMAX) {
             printf("Nombre invalide !\n");
             continue;
         }
 
-        // Génération de n nombres aléatoires
+        /* tirage des nombres */
         for (i = 0; i < n; i++) {
             nombres[i] = rand() % 100 + 1;
         }
 
-        // Envoi des nombres au client
+        /* envoi */
         if (sendto(s, nombres, n * sizeof(int), 0, (struct sockaddr *)&adrClient, lgAdr) == -1) {
             perror("Erreur sendto");
         }

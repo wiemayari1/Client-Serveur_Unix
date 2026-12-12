@@ -1,172 +1,160 @@
 import { useEffect, useRef, useState } from "react";
+import { SERVICES } from "../transport.js";
+import { connexionEnvoi, connexionReponse, serviceEnvoi, serviceReponse } from "../ladder.js";
 
-const pad = (n) => String(n).padStart(2, "0");
-const fmt = (s) => `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+const p2 = (n) => String(n).padStart(2, "0");
+const duree = (s) => `${p2(Math.floor(s / 3600))}:${p2(Math.floor((s % 3600) / 60))}:${p2(s % 60)}`;
 
-export default function TcpPanel({ transport, demo, host, port, etape, onState }) {
-  const [user, setUser] = useState(demo ? "admin" : "");
-  const [password, setPassword] = useState(demo ? "1234" : "");
-  const [session, setSession] = useState(null); // {pid, services, start}
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [choice, setChoice] = useState(null);
+export default function TcpPanel({ transport, simulation, host, port, etape, ajouter, onConnexion }) {
+  const [user, setUser] = useState("");
+  const [password, setPassword] = useState("");
+  const [session, setSession] = useState(null); // { debut, pid }
+  const [occupe, setOccupe] = useState(false);
+  const [erreur, setErreur] = useState("");
+  const [choisi, setChoisi] = useState(null); // service en attente de son argument
   const [arg, setArg] = useState("");
-  const [out, setOut] = useState([]);
-  const [, setTick] = useState(0);
-  const [others, setOthers] = useState([]);
-  const screen = useRef(null);
+  const [resultats, setResultats] = useState([]);
+  const [, setTic] = useState(0);
+  const [autres, setAutres] = useState([]);
+  const champ = useRef(null);
 
-  useEffect(() => onState(!!session), [session, onState]);
+  useEffect(() => onConnexion(!!session), [session, onConnexion]);
   useEffect(() => {
     if (!session) return;
-    const t = setInterval(() => setTick((x) => x + 1), 1000);
+    const t = setInterval(() => setTic((x) => x + 1), 1000);
     return () => clearInterval(t);
   }, [session]);
-  useEffect(() => { screen.current?.scrollTo({ top: 0 }); }, [out]);
-  // un changement de transport ou d'étape ferme la session locale
-  useEffect(() => { setSession(null); setOthers([]); setOut([]); }, [transport, etape.id]);
+  // changer de mode ou d'étape ferme la session affichée
+  useEffect(() => { setSession(null); setResultats([]); setChoisi(null); setAutres([]); }, [transport, etape.id]);
+  useEffect(() => { if (choisi) champ.current?.focus(); }, [choisi]);
 
-  async function login(e) {
+  async function seConnecter(e) {
     e.preventDefault();
-    setBusy(true);
-    setError("");
+    setOccupe(true);
+    setErreur("");
+    ajouter(connexionEnvoi({ etape: etape.id, host, port, user }), "tcp");
     try {
       const r = await transport.connect({ host, port, user, password, etape: etape.id });
-      setSession({ ...r, start: Date.now() });
-      setChoice(r.services[0]?.id ?? null);
-      setArg(r.services[0]?.arg?.def ?? "");
-      setOut([{ id: 0, cmd: `connexion ${user}@${host}:${port}`, text: `Authentifié. Processus serveur ${r.pid ?? "?"}.` }]);
+      ajouter(connexionReponse({ etape: etape.id, ok: r.ok }), "tcp");
+      if (r.ok) {
+        setSession({ debut: Date.now(), pid: r.pid });
+        setResultats([{ id: 0, texte: "Authentification réussie !" }]);
+      } else {
+        setErreur("Authentification refusée.");
+      }
     } catch (err) {
-      setError(err.message);
+      ajouter([{ c: "connect() : échec", s: "" }], "tcp");
+      setErreur(err.message);
     } finally {
-      setBusy(false);
+      setOccupe(false);
     }
   }
 
-  async function run() {
-    const svc = session.services.find((s) => s.id === choice);
-    setBusy(true);
-    setError("");
+  async function demander(svc, valeur) {
+    setOccupe(true);
+    setErreur("");
+    setChoisi(null);
+    ajouter(serviceEnvoi({ etape: etape.id, host, port, svc, arg: valeur }), "tcp");
     try {
-      const r = await transport.call(svc.id, svc.arg ? arg : undefined);
-      setOut((o) => [{ id: Date.now(), cmd: svc.label + (svc.arg ? ` (${arg})` : ""), text: r.output }, ...o]);
+      const r = await transport.call(svc.id, valeur);
+      ajouter(serviceReponse({ etape: etape.id, svc }), "tcp");
+      setResultats((x) => [{ id: Date.now(), titre: svc.label + (valeur ? ` (${valeur})` : ""), texte: r.output }, ...x]);
+      if (svc.id === "fin") setSession(null);
     } catch (err) {
-      setOut((o) => [{ id: Date.now(), cmd: svc.label, text: err.message, bad: true }, ...o]);
+      setErreur(err.message);
     } finally {
-      setBusy(false);
+      setOccupe(false);
     }
   }
 
-  async function logout() {
-    setBusy(true);
-    try { await transport.close(); } catch { /* connexion déjà coupée */ }
-    setSession(null);
-    setOthers([]);
-    setBusy(false);
+  function clic(svc) {
+    if (occupe) return;
+    if (svc.arg) {
+      setChoisi(svc);
+      setArg(svc.arg.def);
+    } else {
+      demander(svc);
+    }
   }
 
-  function pick(s) {
-    setChoice(s.id);
-    setArg(s.arg?.def ?? "");
-  }
-
-  function addClient() {
-    const id = Date.now();
-    setOthers((o) => [...o, { id, pid: 4000 + Math.floor(Math.random() * 3000), name: `client-${o.length + 2}`, start: Date.now() }]);
-  }
+  // touches 1 à 5, comme dans le menu du client C
+  useEffect(() => {
+    if (!session) return;
+    const touche = (e) => {
+      if (/input|textarea/i.test(e.target.tagName)) return;
+      const svc = SERVICES.find((s) => String(s.num) === e.key);
+      if (svc) clic(svc);
+    };
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
+  });
 
   if (!session) {
     return (
-      <div className="panel tcp">
-        <form className="col controls" onSubmit={login}>
-          <h2>Authentification</h2>
-          <p>Le serveur vérifie le nom d’utilisateur et le mot de passe avant d’ouvrir la session.</p>
-          <label>Nom d’utilisateur
+      <fieldset className="client">
+        <legend>Client TCP</legend>
+        <form onSubmit={seConnecter}>
+          <p className="aide">Le serveur vérifie le login et le mot de passe avant d'ouvrir la session (admin / 1234).</p>
+          <label className="champ">Login
             <input value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" required />
           </label>
-          <label>Mot de passe
+          <label className="champ">Mot de passe
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </label>
-          <button className="primary" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
-          {error && <p className="error" role="alert">{error}</p>}
+          <button className="action" disabled={occupe}>{occupe ? "Connexion…" : "Se connecter"}</button>
+          {erreur && <p className="erreur" role="alert">{erreur}</p>}
         </form>
-        <div className="col result">
-          <p className="empty">
-            {demo
-              ? "Mode démo : connectez-vous avec admin / 1234."
-              : "Le serveur TCP doit être lancé et la passerelle démarrée avant de vous connecter."}
-          </p>
-        </div>
-      </div>
+        {resultats.length > 0 && <div className="sortie"><pre>{resultats[0].texte}</pre></div>}
+      </fieldset>
     );
   }
 
-  const svc = session.services.find((s) => s.id === choice);
-  const elapsed = Math.floor((Date.now() - session.start) / 1000);
-  const blocked = !etape.multiClient && others.length > 0;
+  const secondes = Math.floor((Date.now() - session.debut) / 1000);
 
   return (
-    <div className="panel tcp session">
-      <div className="col controls">
-        <div className="sess-head">
-          <h2>Services</h2>
-          <span className="timer" title="Durée de la session côté client">{fmt(elapsed)}</span>
-        </div>
-        <ul className="menu" role="radiogroup" aria-label="Services du serveur">
-          {session.services.map((s) => (
-            <li key={s.id}>
-              <button role="radio" aria-checked={choice === s.id} onClick={() => pick(s)}>
-                <b>{s.label}</b>
-                <span>{s.hint}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {svc?.arg && (
-          <label>{svc.arg.label}
-            <input value={arg} onChange={(e) => setArg(e.target.value)} spellCheck="false" />
-          </label>
-        )}
-        <div className="actions">
-          <button className="primary" onClick={run} disabled={busy || !svc}>Exécuter le service</button>
-          <button className="ghost" onClick={logout} disabled={busy}>Fin</button>
-        </div>
-      </div>
+    <fieldset className="client">
+      <legend>Client TCP — connecté</legend>
+      <p className="session">{user}@{host}:{port} · connecté depuis {duree(secondes)}</p>
 
-      <div className="col result">
-        <div className="console" ref={screen} aria-live="polite">
-          {out.map((o) => (
-            <div key={o.id} className={`entry ${o.bad ? "bad" : ""}`}>
-              <div className="cmd">{o.cmd}</div>
-              <pre>{o.text}</pre>
-            </div>
-          ))}
-        </div>
-
-        <div className="monitor">
-          <div className="mon-head">
-            <h3>Processus serveur</h3>
-            {demo && (
-              <button className="ghost small" onClick={addClient}>Simuler un autre client</button>
+      <ol className="menu" aria-label="Menu des services">
+        {SERVICES.map((s) => (
+          <li key={s.id}>
+            <button onClick={() => clic(s)} disabled={occupe} className={choisi?.id === s.id ? "ouvert" : ""}>
+              <kbd>{s.num}</kbd> {s.label}
+            </button>
+            {choisi?.id === s.id && (
+              <form className="argument" onSubmit={(e) => { e.preventDefault(); demander(s, arg); }}>
+                <label>{s.arg.label}
+                  <input ref={champ} value={arg} onChange={(e) => setArg(e.target.value)} spellCheck="false" />
+                </label>
+                <button className="action" disabled={occupe}>Envoyer</button>
+              </form>
             )}
+          </li>
+        ))}
+      </ol>
+      {erreur && <p className="erreur" role="alert">{erreur}</p>}
+
+      <div className="sortie">
+        {resultats.map((r) => (
+          <div key={r.id} className="resultat">
+            {r.titre && <p className="titre">Résultat — {r.titre}</p>}
+            <pre>{r.texte.trimEnd()}</pre>
           </div>
-          <table>
-            <thead><tr><th>PID</th><th>Client</th><th>État</th></tr></thead>
-            <tbody>
-              <tr className="me"><td>{session.pid ?? "?"}</td><td>{user} (vous)</td><td>actif</td></tr>
-              {demo && others.map((o, i) => (
-                <tr key={o.id}>
-                  <td>{etape.multiClient || i === 0 ? o.pid : "—"}</td>
-                  <td>{o.name}</td>
-                  <td>{etape.multiClient ? "actif" : "en attente (accept bloqué)"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {blocked && <p className="hint">En monoclient, le serveur ne traite qu’une connexion à la fois : les suivantes attendent la fin de la session.</p>}
-          {demo && etape.multiClient && others.length > 0 && <p className="hint">Serveur parallèle : chaque client est servi par son propre processus.</p>}
-        </div>
+        ))}
       </div>
-    </div>
+
+      {etape.fork && simulation && (
+        <div className="processus">
+          <p>
+            Processus du serveur : père {session.pid ? session.pid - 1 : "?"}, fils {session.pid ?? "?"} (vous)
+            {autres.map((o) => `, fils ${o}`)}
+          </p>
+          <button className="lien" onClick={() => setAutres((a) => [...a, (session.pid ?? 4000) + 3 * (a.length + 1)])}>
+            + simuler un autre client
+          </button>
+        </div>
+      )}
+    </fieldset>
   );
 }

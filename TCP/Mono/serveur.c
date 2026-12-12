@@ -1,4 +1,3 @@
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,28 +10,40 @@
 
 #define NMAX 4096
 
+/* controle du chemin */
+int chemin_autorise(const char *p)
+{
+    if (p[0] == '/') return 0;
+    if (strstr(p, "..") != NULL) return 0;
+    return 1;
+}
+
 int main(int argc, char *argv[])
 {
     int s, client;
     int choix, auth;
+    int opt = 1;
     struct sockaddr_in adrServeur, adrClient;
     socklen_t lgAdr = sizeof(adrClient);
 
     char login[50], password[50];
-    char fichier[100], reponse[NMAX];
+    char fichier[100], rep[100], reponse[NMAX];
     char ligne[256];
+    const char *dossier;
+    size_t pos, l;
 
     time_t debut, maintenant;
     FILE *fp;
     DIR *d;
     struct dirent *entree;
 
+    /* arguments */
     if (argc != 2) {
         printf("Usage : %s port\n", argv[0]);
         exit(1);
     }
 
-    /* Création de la socket TCP */
+    /* socket */
     s = socket(AF_INET, SOCK_STREAM, 0);
 
     if (s == -1) {
@@ -40,12 +51,13 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    /* Préparation de l'adresse du serveur */
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+    /* adresse et bind */
     adrServeur.sin_family = AF_INET;
     adrServeur.sin_addr.s_addr = INADDR_ANY;
     adrServeur.sin_port = htons(atoi(argv[1]));
 
-    /* Association de la socket au port */
     if (bind(s, (struct sockaddr *)&adrServeur,
              sizeof(adrServeur)) == -1) {
         perror("Erreur bind");
@@ -53,7 +65,7 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    /* Mise en attente des connexions */
+    /* listen */
     if (listen(s, 5) == -1) {
         perror("Erreur listen");
         close(s);
@@ -64,7 +76,7 @@ int main(int argc, char *argv[])
 
     while (1) {
 
-        /* Acceptation d'un client */
+        /* accept */
         client = accept(s, (struct sockaddr *)&adrClient, &lgAdr);
 
         if (client == -1) {
@@ -76,14 +88,13 @@ int main(int argc, char *argv[])
 
         debut = time(NULL);
 
-        /* Réception des identifiants */
+        /* authentification */
         if (read(client, login, sizeof(login)) <= 0 ||
             read(client, password, sizeof(password)) <= 0) {
             close(client);
             continue;
         }
 
-        /* Vérification des identifiants */
         if (strcmp(login, "admin") == 0 &&
             strcmp(password, "1234") == 0)
             auth = 1;
@@ -100,7 +111,7 @@ int main(int argc, char *argv[])
 
         printf("Authentification réussie.\n");
 
-        /* Traitement des demandes du client */
+        /* services */
         while (1) {
 
             if (read(client, &choix, sizeof(choix)) <= 0)
@@ -110,35 +121,61 @@ int main(int argc, char *argv[])
 
             switch (choix) {
 
+                /* date et heure */
                 case 1:
                     maintenant = time(NULL);
                     snprintf(reponse, sizeof(reponse),
                              "Date et heure : %s", ctime(&maintenant));
                     break;
 
+                /* liste des fichiers */
                 case 2:
-                    d = opendir(".");
+                    if (read(client, rep, sizeof(rep)) <= 0)
+                        goto fin_client;
+                    rep[sizeof(rep) - 1] = '\0';
+
+                    dossier = rep[0] ? rep : ".";
+
+                    if (!chemin_autorise(dossier)) {
+                        strcpy(reponse, "Acces refuse a ce repertoire.");
+                        break;
+                    }
+
+                    d = opendir(dossier);
 
                     if (d == NULL) {
                         strcpy(reponse, "Erreur ouverture repertoire.");
-                    } else {
-                        strcpy(reponse, "Liste des fichiers :\n");
-
-                        while ((entree = readdir(d)) != NULL) {
-                            if (strlen(reponse) +
-                                strlen(entree->d_name) + 2 < sizeof(reponse)) {
-                                strcat(reponse, entree->d_name);
-                                strcat(reponse, "\n");
-                            }
-                        }
-
-                        closedir(d);
+                        break;
                     }
+
+                    pos = (size_t)snprintf(reponse, sizeof(reponse),
+                                           "Liste des fichiers de %s :\n", dossier);
+
+                    while ((entree = readdir(d)) != NULL) {
+                        l = strlen(entree->d_name);
+                        if (pos + l + 2 >= sizeof(reponse) - 16) {
+                            strcpy(reponse + pos, "...\n");
+                            break;
+                        }
+                        memcpy(reponse + pos, entree->d_name, l);
+                        pos += l;
+                        reponse[pos++] = '\n';
+                    }
+
+                    closedir(d);
                     break;
 
+                /* contenu d'un fichier */
                 case 3:
                     if (read(client, fichier, sizeof(fichier)) <= 0)
                         goto fin_client;
+
+                    fichier[sizeof(fichier) - 1] = '\0';
+
+                    if (!chemin_autorise(fichier)) {
+                        strcpy(reponse, "Acces refuse a ce fichier.");
+                        break;
+                    }
 
                     fp = fopen(fichier, "r");
 
@@ -156,6 +193,7 @@ int main(int argc, char *argv[])
                     }
                     break;
 
+                /* duree de connexion */
                 case 4:
                     maintenant = time(NULL);
                     snprintf(reponse, sizeof(reponse),
@@ -163,6 +201,7 @@ int main(int argc, char *argv[])
                              difftime(maintenant, debut));
                     break;
 
+                /* fin */
                 case 5:
                     strcpy(reponse, "Fin de connexion.");
                     write(client, reponse, sizeof(reponse));

@@ -1,59 +1,101 @@
-# Makefile du mini-projet Programmation Systeme et Reseaux sous UNIX
-#   make              : compile tout
-#   make udp          : partie UDP
-#   make mono         : TCP monoclient / monoserveur
-#   make multi        : TCP multiclient/monoserveur + multiclient/multiserveur
-#   make one SRC=chemin/prog.c [OUT=nom]   : compilation parametree par le nom du source
-#   make clean
+# commandes : make help
 
 CC      = gcc
 CFLAGS  = -Wall -Wextra -g
-BIN     = bin
+LDFLAGS =
 
-UDP_BIN   = $(BIN)/serveurUDP $(BIN)/clientUDP
-MONO_BIN  = $(BIN)/serveur_mono $(BIN)/client_mono
-MULTI_BIN = $(BIN)/serveur_multiclient $(BIN)/client_multiclient \
-            $(BIN)/serveur_multiserveur $(BIN)/client_multiserveur
+BIN = bin
+OBJ = obj
 
-.PHONY: all udp mono multi one clean
+.DEFAULT_GOAL := all
 
-all: udp mono multi
+HOTE     ?= localhost
+PORT_UDP ?= 5000
+PORT_TCP ?= 6000
+TPORT    ?= 7000
 
-udp:   $(UDP_BIN)
-mono:  $(MONO_BIN)
-multi: $(MULTI_BIN)
+# sources
+SRC_serveurUDP         = UDP/serveurUDP.c
+SRC_clientUDP          = UDP/clientUDP.c
+SRC_serveur_mono       = TCP/Mono/serveur.c
+SRC_client_mono        = TCP/Mono/client.c
+SRC_serveur_multiclient   = TCP/MultiClient_MonoServeur/monserveur.c
+SRC_client_multiclient    = TCP/MultiClient_MonoServeur/multiclient.c
+SRC_serveur_multiservice  = TCP/MultiClient_MultiServeur/multiserveur.c
+SRC_client_multiservice   = TCP/MultiClient_MultiServeur/multiclient.c
 
-$(BIN):
-	mkdir -p $(BIN)
+UDP_PROGS          = serveurUDP clientUDP
+MONO_PROGS         = serveur_mono client_mono
+MULTICLIENT_PROGS  = serveur_multiclient client_multiclient
+MULTISERVICE_PROGS = serveur_multiservice client_multiservice
+PROGS = $(UDP_PROGS) $(MONO_PROGS) $(MULTICLIENT_PROGS) $(MULTISERVICE_PROGS)
 
-# --- UDP ---
-$(BIN)/serveurUDP: UDP/serveurUDP.c | $(BIN)
-	$(CC) $(CFLAGS) -o $@ $<
-$(BIN)/clientUDP: UDP/clientUDP.c | $(BIN)
-	$(CC) $(CFLAGS) -o $@ $<
+# compilation puis edition des liens
+define REGLES
+$(OBJ)/$(1).o: $(SRC_$(1)) | $(OBJ)
+	$(CC) $(CFLAGS) -c $$< -o $$@
 
-# --- TCP monoclient / monoserveur ---
-$(BIN)/serveur_mono: TCP/Mono/serveur.c | $(BIN)
-	$(CC) $(CFLAGS) -o $@ $<
-$(BIN)/client_mono: TCP/Mono/client.c | $(BIN)
-	$(CC) $(CFLAGS) -o $@ $<
+$(BIN)/$(1): $(OBJ)/$(1).o | $(BIN)
+	$(CC) $(LDFLAGS) $$< -o $$@
+endef
+$(foreach p,$(PROGS),$(eval $(call REGLES,$(p))))
 
-# --- TCP multiclient / monoserveur ---
-$(BIN)/serveur_multiclient: TCP/MultiClient_MonoServeur/serveur.c | $(BIN)
-	$(CC) $(CFLAGS) -o $@ $<
-$(BIN)/client_multiclient: TCP/MultiClient_MonoServeur/client.c | $(BIN)
-	$(CC) $(CFLAGS) -o $@ $<
+$(BIN) $(OBJ):
+	mkdir -p $@
 
-# --- TCP multiclient / multiserveur ---
-$(BIN)/serveur_multiserveur: TCP/MultiClient_MultiServeur/serveur.c | $(BIN)
-	$(CC) $(CFLAGS) -o $@ $<
-$(BIN)/client_multiserveur: TCP/MultiClient_MultiServeur/client.c | $(BIN)
-	$(CC) $(CFLAGS) -o $@ $<
+.PHONY: all udp mono multiclient multiservice one test test-udp test-mono \
+        test-multiclient test-multiservice clean help
 
-# --- Compilation parametree par le nom du source ---
+all: udp mono multiclient multiservice
+
+udp:          $(addprefix $(BIN)/,$(UDP_PROGS))
+mono:         $(addprefix $(BIN)/,$(MONO_PROGS))
+multiclient:  $(addprefix $(BIN)/,$(MULTICLIENT_PROGS))
+multiservice: $(addprefix $(BIN)/,$(MULTISERVICE_PROGS))
+
+# un seul source : make one SRC=UDP/clientUDP.c
 OUT ?= $(basename $(notdir $(SRC)))
-one: | $(BIN)
-	$(CC) $(CFLAGS) -o $(BIN)/$(OUT) $(SRC)
+one: | $(BIN) $(OBJ)
+	$(CC) $(CFLAGS) -c $(SRC) -o $(OBJ)/$(OUT).o
+	$(CC) $(LDFLAGS) $(OBJ)/$(OUT).o -o $(BIN)/$(OUT)
+
+# execution
+run-serveurUDP: $(BIN)/serveurUDP
+	./$< $(PORT_UDP)
+
+run-clientUDP: $(BIN)/clientUDP
+	./$< $(HOTE) $(PORT_UDP)
+
+run-serveur_%: $(BIN)/serveur_%
+	./$< $(PORT_TCP)
+
+run-client_%: $(BIN)/client_%
+	./$< $(HOTE) $(PORT_TCP)
+
+# essais
+test: all
+	@./test.sh
+
+test-udp: udp
+	@./test.sh udp
+
+test-mono: mono
+	@./test.sh mono
+
+test-multiclient: multiclient
+	@./test.sh multiclient
+
+test-multiservice: multiservice
+	@./test.sh multiservice
 
 clean:
-	rm -rf $(BIN)
+	rm -rf $(BIN) $(OBJ)
+
+help:
+	@echo "make                  compile et lie tous les programmes (bin/)"
+	@echo "make udp | mono | multiclient | multiservice"
+	@echo "make one SRC=chemin/prog.c [OUT=nom]"
+	@echo "make run-serveurUDP   puis make run-clientUDP (autre terminal)"
+	@echo "make run-serveur_mono puis make run-client_mono"
+	@echo "make test             jeu de test complet"
+	@echo "make clean"

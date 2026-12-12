@@ -1,4 +1,3 @@
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,14 +18,16 @@ int main(int argc, char *argv[])
     char login[50] = {0};
     char password[50] = {0};
     char fichier[100] = {0};
+    char rep[100] = {0};
     char reponse[NMAX];
 
+    /* arguments */
     if (argc != 3) {
         printf("Usage : %s nom_serveur port\n", argv[0]);
         exit(1);
     }
 
-    /* Création de la socket TCP */
+    /* socket */
     s = socket(AF_INET, SOCK_STREAM, 0);
 
     if (s == -1) {
@@ -34,7 +35,7 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    /* Récupération de l'adresse du serveur */
+    /* adresse du serveur */
     hp = gethostbyname(argv[1]);
 
     if (hp == NULL) {
@@ -43,13 +44,12 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    /* Préparation de l'adresse du serveur */
     adrServeur.sin_family = AF_INET;
     adrServeur.sin_port = htons(atoi(argv[2]));
 
     memcpy(&adrServeur.sin_addr, hp->h_addr, hp->h_length);
 
-    /* Connexion au serveur */
+    /* connexion */
     if (connect(s, (struct sockaddr *)&adrServeur,
                 sizeof(adrServeur)) == -1) {
         perror("Erreur connect");
@@ -59,7 +59,7 @@ int main(int argc, char *argv[])
 
     printf("Connexion réussie.\n");
 
-    /* Authentification */
+    /* authentification */
     printf("Login : ");
     scanf("%49s", login);
 
@@ -83,7 +83,7 @@ int main(int argc, char *argv[])
 
     printf("Authentification réussie !\n");
 
-    /* Menu des services */
+    /* menu */
     do {
         printf("\n===== MENU DES SERVICES =====\n");
         printf("1. Date et heure\n");
@@ -96,6 +96,12 @@ int main(int argc, char *argv[])
         scanf("%d", &choix);
 
         write(s, &choix, sizeof(choix));
+
+        if (choix == 2) {
+            printf("Repertoire (. = courant) : ");
+            scanf("%99s", rep);
+            write(s, rep, sizeof(rep));
+        }
 
         if (choix == 3) {
             printf("Nom du fichier : ");

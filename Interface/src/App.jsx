@@ -1,116 +1,100 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { createTransport, ETAPES } from "./transport.js";
-import Lane from "./components/Lane.jsx";
+import { creerTransport, ETAPES } from "./transport.js";
+import Echanges from "./components/Echanges.jsx";
 import UdpPanel from "./components/UdpPanel.jsx";
 import TcpPanel from "./components/TcpPanel.jsx";
 
-const stamp = () => {
+const p = (n, l = 2) => String(n).padStart(l, "0");
+const heure = () => {
   const d = new Date();
-  const p = (n, l = 2) => String(n).padStart(l, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
 };
 
 export default function App() {
-  const [mode, setMode] = useState("demo");
-  const [wsUrl, setWsUrl] = useState("ws://localhost:8080");
+  const [mode, setMode] = useState("simulation");
+  const [url, setUrl] = useState("ws://localhost:8080");
   const [host, setHost] = useState("localhost");
-  const [udpPort, setUdpPort] = useState("5000");
-  const [tcpPort, setTcpPort] = useState("6000");
-  const [etape, setEtape] = useState("multiserveur");
-  const [tab, setTab] = useState("tcp");
-  const [tcpUp, setTcpUp] = useState(false);
-  const [last, setLast] = useState(null);
-  const [trace, setTrace] = useState([]);
-  const nextId = useRef(0);
+  const [portUdp, setPortUdp] = useState("5000");
+  const [portTcp, setPortTcp] = useState("6000");
+  const [etapeId, setEtapeId] = useState("mono");
+  const [proto, setProto] = useState("tcp");
+  const [lignes, setLignes] = useState([]);
+  const [connecte, setConnecte] = useState(false);
+  const compteur = useRef(0);
 
-  const emit = useCallback((e) => {
-    const evt = { ...e, id: ++nextId.current, t: stamp() };
-    setLast(evt);
-    setTrace((t) => [evt, ...t].slice(0, 80));
+  const etape = ETAPES.find((e) => e.id === etapeId);
+  const transport = useMemo(() => creerTransport(mode, url), [mode, url]);
+
+  const ajouter = useCallback((liste, protocole) => {
+    const t = heure();
+    setLignes((l) => [...l, ...liste.map((x) => ({ ...x, proto: protocole, t, id: ++compteur.current }))]);
   }, []);
 
-  const transport = useMemo(() => createTransport(mode, wsUrl, emit), [mode, wsUrl, emit]);
-  const etapeDef = ETAPES.find((e) => e.id === etape);
-  const proto = tab === "udp" ? "UDP" : "TCP";
+  const cmdServeur = proto === "udp" ? `./bin/serveurUDP ${portUdp}` : `./bin/${etape.serveur} ${portTcp}`;
+  const cmdClient = proto === "udp" ? `./bin/clientUDP ${host} ${portUdp}` : `./bin/${etape.client} ${host} ${portTcp}`;
 
   return (
-    <div className="app">
-      <header className="top">
+    <div className="page">
+      <header>
         <div>
-          <h1>Console sockets UNIX</h1>
-          <p className="sub">Pilotez vos serveurs C en UDP et en TCP depuis le navigateur.</p>
+          <h1>TP Sockets UNIX</h1>
+          <p>Programmation Système et Réseaux — client / serveur en UDP et en TCP</p>
         </div>
-        <div className="seg" role="group" aria-label="Mode de connexion">
-          <button aria-pressed={mode === "demo"} onClick={() => setMode("demo")}>Démo</button>
-          <button aria-pressed={mode === "ws"} onClick={() => setMode("ws")}>Passerelle</button>
+        <div className="mode" role="group" aria-label="Origine des réponses">
+          <label><input type="radio" name="mode" checked={mode === "simulation"} onChange={() => setMode("simulation")} /> Simulation</label>
+          <label><input type="radio" name="mode" checked={mode === "passerelle"} onChange={() => setMode("passerelle")} /> Vrais serveurs (passerelle)</label>
         </div>
       </header>
 
-      <section className="settings" aria-label="Paramètres de connexion">
-        {mode === "ws" && (
-          <label className="wide">Passerelle WebSocket
-            <input value={wsUrl} onChange={(e) => setWsUrl(e.target.value)} spellCheck="false" />
-          </label>
-        )}
-        <label>Hôte du serveur
+      <fieldset className="params">
+        <legend>Paramètres</legend>
+        <label>Hôte
           <input value={host} onChange={(e) => setHost(e.target.value)} spellCheck="false" />
         </label>
         <label>Port UDP
-          <input value={udpPort} onChange={(e) => setUdpPort(e.target.value)} inputMode="numeric" />
+          <input value={portUdp} onChange={(e) => setPortUdp(e.target.value)} inputMode="numeric" />
         </label>
         <label>Port TCP
-          <input value={tcpPort} onChange={(e) => setTcpPort(e.target.value)} inputMode="numeric" disabled={tcpUp} />
+          <input value={portTcp} onChange={(e) => setPortTcp(e.target.value)} inputMode="numeric" disabled={connecte} />
         </label>
-        <label className="wide">Étape du serveur TCP
-          <select value={etape} onChange={(e) => setEtape(e.target.value)} disabled={tcpUp}>
-            {ETAPES.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
-          </select>
-        </label>
-      </section>
+        {mode === "passerelle" && (
+          <label className="large">Passerelle
+            <input value={url} onChange={(e) => setUrl(e.target.value)} spellCheck="false" />
+          </label>
+        )}
+        <div className="etapes" role="radiogroup" aria-label="Étape TCP">
+          <span>Étape TCP</span>
+          {ETAPES.map((e) => (
+            <label key={e.id} className={etapeId === e.id ? "choisie" : ""} title={e.detail}>
+              <input type="radio" name="etape" checked={etapeId === e.id} disabled={connecte} onChange={() => setEtapeId(e.id)} />
+              {e.label}
+              <small>{e.detail}</small>
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
-      <Lane proto={proto} connected={tcpUp} event={last} host={host} port={proto === "UDP" ? udpPort : tcpPort} />
+      <div className="onglets" role="tablist">
+        <button role="tab" aria-selected={proto === "tcp"} onClick={() => setProto("tcp")}>TCP <small>mode connecté</small></button>
+        <button role="tab" aria-selected={proto === "udp"} onClick={() => setProto("udp")}>UDP <small>mode non connecté</small></button>
+      </div>
 
-      <nav className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "udp"} className="udp" onClick={() => setTab("udp")}>
-          UDP <small>sans connexion</small>
-        </button>
-        <button role="tab" aria-selected={tab === "tcp"} className="tcp" onClick={() => setTab("tcp")}>
-          TCP <small>{tcpUp ? "session ouverte" : "avec connexion"}</small>
-        </button>
-      </nav>
-
-      <main>
-        {tab === "udp" ? (
-          <UdpPanel transport={transport} host={host} port={udpPort} />
+      <div className="corps">
+        {proto === "udp" ? (
+          <UdpPanel transport={transport} host={host} port={portUdp} ajouter={ajouter} />
         ) : (
           <TcpPanel
             transport={transport}
-            demo={mode === "demo"}
+            simulation={mode === "simulation"}
             host={host}
-            port={tcpPort}
-            etape={etapeDef}
-            onState={setTcpUp}
+            port={portTcp}
+            etape={etape}
+            ajouter={ajouter}
+            onConnexion={setConnecte}
           />
         )}
-      </main>
-
-      <section className="trace" aria-label="Trace réseau">
-        <h2>Trace réseau</h2>
-        {trace.length === 0 ? (
-          <p className="empty">Aucun paquet échangé. Envoyez une requête pour voir passer les messages.</p>
-        ) : (
-          <ol>
-            {trace.map((e) => (
-              <li key={e.id} className={`${e.proto.toLowerCase()} ${e.dir}`}>
-                <time>{e.t}</time>
-                <span className="badge">{e.proto}</span>
-                <span className="dir">{e.dir === "out" ? "envoi" : "réception"}</span>
-                <span className="lbl">{e.label}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+        <Echanges lignes={lignes} cmdClient={cmdClient} cmdServeur={cmdServeur} onEffacer={() => setLignes([])} />
+      </div>
     </div>
   );
 }
