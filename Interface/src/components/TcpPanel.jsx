@@ -10,6 +10,7 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
   const [password, setPassword] = useState("1234");
   const [session, setSession] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState("");
   const [choice, setChoice] = useState(services[0].id);
   const [arg, setArg] = useState("");
@@ -30,6 +31,8 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
     e.preventDefault();
     setBusy(true);
     setError("");
+    // Client en attente (monoserveur)
+    const timer = etape.id === "mono" ? setTimeout(() => setSlow(true), 1000) : null;
     try {
       await transport.connect({ clientId, host, port, user, password, etape: etape.id });
       setSession({ start: Date.now() });
@@ -39,6 +42,8 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
     } catch (err) {
       setError(err.message);
     } finally {
+      clearTimeout(timer);
+      setSlow(false);
       setBusy(false);
     }
   }
@@ -84,6 +89,7 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </label>
           <button className="primary" disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button>
+          {busy && slow && <p className="wait" role="status">En attente… le serveur sert déjà un autre client. Votre connexion sera acceptée dès qu’il aura choisi « Fin ».</p>}
           {error && <p className="error" role="alert">{error}</p>}
         </form>
       </div>

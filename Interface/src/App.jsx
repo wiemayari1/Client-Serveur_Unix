@@ -127,7 +127,7 @@ export default function App() {
           {net.clients.map((c, i) => (
             <div key={c.id} hidden={c.id !== activeClient?.id}>
               <TcpPanel
-                transport={transport} clientId={c.id} label={etape.multiClient ? `Client ${i + 1}` : null}
+                transport={transport} clientId={c.id} label={etape.multiClient || net.clients.length > 1 ? `Client ${i + 1}` : null}
                 host={host} port={tcpPort} etape={etape} services={SERVICES}
               />
             </div>

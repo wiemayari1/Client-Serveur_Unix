@@ -78,18 +78,20 @@ function Packet({ event, path, w }) {
 export default function Stage({ proto, etape, host, port, connected, net, event, activeId, onSelect, onAddClient, onRemoveClient, onStart }) {
   // Déclarations
   const rows = buildRows({ proto, etape, port, net, connected });
-  const H = rows.length * ROW_H + (rows.length - 1) * GAP;
+  const n = net.clients.length;
+  const monoTcp = proto === "TCP" && !etape.multiClient;
+  const lines = monoTcp ? Math.max(rows.length, n) : rows.length;
+  const H = lines * ROW_H + (lines - 1) * GAP;
   const wiresRef = useRef(null);
   const w = useWidth(wiresRef);
   const cy = H / 2;
-  const yOf = (i) => i * (ROW_H + GAP) + ROW_H / 2;
+  const yOf = (i) => (monoTcp ? cy : i * (ROW_H + GAP) + ROW_H / 2);
   const multiClientTcp = proto === "TCP" && etape.multiClient && !etape.multiService;
   const multiServiceTcp = proto === "TCP" && !!etape.multiService;
   const manyClients = proto === "TCP";
   const down = rows.some((r) => r.state === "down");
   const nbOpen = net.clients.filter((c) => c.connected).length;
 
-  const n = net.clients.length;
   const clients = manyClients ? net.clients.map((c, i) => ({
     ...c, num: i + 1,
     y: multiClientTcp ? yOf(i + 1) : n === 1 ? cy : ROW_H / 2 + (i * (H - ROW_H)) / (n - 1),
@@ -128,7 +130,7 @@ export default function Stage({ proto, etape, host, port, connected, net, event,
           {down && (
             <button className="ghost small" onClick={onStart}>Démarrer le serveur</button>
           )}
-          {manyClients && etape.multiClient && (
+          {manyClients && (
             <button className="ghost small" onClick={onAddClient} disabled={n >= MAX_CLIENTS}>+ client</button>
           )}
           <span className="note">{note}</span>

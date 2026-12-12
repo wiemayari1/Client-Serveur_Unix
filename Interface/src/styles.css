@@ -157,6 +157,7 @@ input:disabled, select:disabled { opacity: 0.55; }
 .ghost:disabled { opacity: 0.45; cursor: default; }
 .ghost.small { padding: 3px 10px; font-size: 0.82rem; }
 .error { color: var(--bad); font-weight: 600; grid-column: 1 / -1; }
+.wait { color: var(--warn); font-weight: 600; grid-column: 1 / -1; margin: 0; }
 .empty { color: var(--muted); }
 .result .empty { margin: 30px auto; text-align: center; }
 

@@ -1,3 +1,4 @@
+
 # commandes : make help
 
 CC      = gcc
@@ -15,22 +16,39 @@ PORT_TCP ?= 6000
 TPORT    ?= 7000
 
 # sources
-SRC_serveurUDP         = UDP/serveurUDP.c
-SRC_clientUDP          = UDP/clientUDP.c
-SRC_serveur_mono       = TCP/Mono/monoserveur.c
-SRC_client_mono        = TCP/Mono/monoclient.c
-SRC_serveur_multiclient   = TCP/MultiClient_MonoServeur/monoserveur.c
-SRC_client_multiclient    = TCP/MultiClient_MonoServeur/multiclient.c
-SRC_serveur_multiservice  = TCP/MultiClient_MultiServeur/multiserveur.c
-SRC_client_multiservice   = TCP/MultiClient_MultiServeur/multiclient.c
 
-UDP_PROGS          = serveurUDP clientUDP
-MONO_PROGS         = serveur_mono client_mono
-MULTICLIENT_PROGS  = serveur_multiclient client_multiclient
-MULTISERVICE_PROGS = serveur_multiservice client_multiservice
-PROGS = $(UDP_PROGS) $(MONO_PROGS) $(MULTICLIENT_PROGS) $(MULTISERVICE_PROGS)
+# UDP
+SRC_serveurUDP = UDP/serveurUDP.c
+SRC_clientUDP  = UDP/clientUDP.c
+
+# Monoclient / Monoserveur
+SRC_serveur_mono = TCP/Mono/monoserveur.c
+SRC_client_mono  = TCP/Mono/monoclient.c
+
+# Multiclient / Monoserveur
+SRC_serveur_multi_mono = TCP/MultiClient_MonoServeur/monoserveur.c
+SRC_client_multi_mono  = TCP/MultiClient_MonoServeur/multiclient.c
+
+# Multiclient / Multiserveur
+SRC_serveur_multi_multi = TCP/MultiClient_MultiServeur/multiserveur.c
+SRC_client_multi_multi  = TCP/MultiClient_MultiServeur/multiclient.c
+
+
+# programmes
+UDP_PROGS = serveurUDP clientUDP
+
+MONO_PROGS = serveur_mono client_mono
+
+MULTICLIENT_MONO_PROGS = serveur_multi_mono client_multi_mono
+
+MULTICLIENT_MULTI_PROGS = serveur_multi_multi client_multi_multi
+
+PROGS = $(UDP_PROGS) $(MONO_PROGS) \
+        $(MULTICLIENT_MONO_PROGS) $(MULTICLIENT_MULTI_PROGS)
+
 
 # compilation puis edition des liens
+
 define REGLES
 $(OBJ)/$(1).o: $(SRC_$(1)) | $(OBJ)
 	$(CC) $(CFLAGS) -c $$< -o $$@
@@ -38,28 +56,44 @@ $(OBJ)/$(1).o: $(SRC_$(1)) | $(OBJ)
 $(BIN)/$(1): $(OBJ)/$(1).o | $(BIN)
 	$(CC) $(LDFLAGS) $$< -o $$@
 endef
+
 $(foreach p,$(PROGS),$(eval $(call REGLES,$(p))))
+
 
 $(BIN) $(OBJ):
 	mkdir -p $@
 
-.PHONY: all udp mono multiclient multiservice one test test-udp test-mono \
-        test-multiclient test-multiservice clean help
 
-all: udp mono multiclient multiservice
+.PHONY: all udp mono multiclient_mono multiclient_multi one \
+        test test-udp test-mono test-multiclient-mono \
+        test-multiclient-multi clean help
 
-udp:          $(addprefix $(BIN)/,$(UDP_PROGS))
-mono:         $(addprefix $(BIN)/,$(MONO_PROGS))
-multiclient:  $(addprefix $(BIN)/,$(MULTICLIENT_PROGS))
-multiservice: $(addprefix $(BIN)/,$(MULTISERVICE_PROGS))
 
-# un seul source : make one SRC=UDP/clientUDP.c
+# compilation de tous les programmes
+
+all: udp mono multiclient_mono multiclient_multi
+
+udp: $(addprefix $(BIN)/,$(UDP_PROGS))
+
+mono: $(addprefix $(BIN)/,$(MONO_PROGS))
+
+multiclient_mono: $(addprefix $(BIN)/,$(MULTICLIENT_MONO_PROGS))
+
+multiclient_multi: $(addprefix $(BIN)/,$(MULTICLIENT_MULTI_PROGS))
+
+
+# compiler un seul source
+# exemple : make one SRC=UDP/clientUDP.c
+
 OUT ?= $(basename $(notdir $(SRC)))
+
 one: | $(BIN) $(OBJ)
 	$(CC) $(CFLAGS) -c $(SRC) -o $(OBJ)/$(OUT).o
 	$(CC) $(LDFLAGS) $(OBJ)/$(OUT).o -o $(BIN)/$(OUT)
 
+
 # execution
+
 run-serveurUDP: $(BIN)/serveurUDP
 	./$< $(PORT_UDP)
 
@@ -72,7 +106,9 @@ run-serveur_%: $(BIN)/serveur_%
 run-client_%: $(BIN)/client_%
 	./$< $(HOTE) $(PORT_TCP)
 
+
 # essais
+
 test: all
 	@./test.sh
 
@@ -82,20 +118,31 @@ test-udp: udp
 test-mono: mono
 	@./test.sh mono
 
-test-multiclient: multiclient
-	@./test.sh multiclient
+test-multiclient-mono: multiclient_mono
+	@./test.sh multiclient_mono
 
-test-multiservice: multiservice
-	@./test.sh multiservice
+test-multiclient-multi: multiclient_multi
+	@./test.sh multiclient_multi
+
+
+# nettoyage
 
 clean:
 	rm -rf $(BIN) $(OBJ)
 
+
+# aide
+
 help:
-	@echo "make                  compile et lie tous les programmes (bin/)"
-	@echo "make udp | mono | multiclient | multiservice"
-	@echo "make one SRC=chemin/prog.c [OUT=nom]"
-	@echo "make run-serveurUDP   puis make run-clientUDP (autre terminal)"
-	@echo "make run-serveur_mono puis make run-client_mono"
-	@echo "make test             jeu de test complet"
-	@echo "make clean"
+	@echo "make                       : compiler tous les programmes"
+	@echo "make udp                   : compiler UDP"
+	@echo "make mono                  : compiler Monoclient / Monoserveur"
+	@echo "make multiclient_mono      : compiler Multiclient / Monoserveur"
+	@echo "make multiclient_multi     : compiler Multiclient / Multiserveur"
+	@echo "make one SRC=chemin/prog.c : compiler un seul fichier"
+	@echo "make run-serveurUDP        : lancer le serveur UDP"
+	@echo "make run-clientUDP         : lancer le client UDP"
+	@echo "make run-serveur_mono      : lancer le serveur TCP mono"
+	@echo "make run-client_mono       : lancer le client TCP mono"
+	@echo "make test                  : lancer tous les tests"
+	@echo "make clean                 : supprimer bin/ et obj/"

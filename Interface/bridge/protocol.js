@@ -4,6 +4,7 @@ import os from "node:os";
 import { listeners, peers } from "./proc.js";
 
 // Déclarations
+const SANS_LIMITE = 2147483647; // attente sans limite (monoserveur)
 const NMAX_UDP = 100;
 const REPLY = 4096;
 const TL = 50;
@@ -154,7 +155,7 @@ async function tcpConnect(s, { host, port, user, password, etape }) {
       Object.assign(s, { etape, host, port, token: Buffer.from(r.subarray(4, 8)), debut: Buffer.from(r.subarray(8, 16)), sock: null, rd: null });
       return { ms: now() - t0, bytesOut: 100, bytesIn: 16, clientPid: process.pid, clientPort, servers: serversFor(etape, port) };
     }
-    const r = await rd.read(4, etape === "mono" ? 20000 : 6000, wait);
+    const r = await rd.read(4, etape === "mono" ? SANS_LIMITE : 6000, wait);
     const ok = etape === "mono" ? (LE ? r.readInt32LE(0) : r.readInt32BE(0)) : r.readInt32BE(0);
     if (ok === 0) throw new Fail("Identifiants refusés par le serveur.");
     Object.assign(s, { etape, host, port, sock, rd });

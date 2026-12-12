@@ -1,6 +1,7 @@
 import { SERVICES, ROLES, AUTH_SIZE, requestSize, targetKey } from "./model.js";
 
 // Déclarations
+const SANS_LIMITE = 2147483647; // attente sans limite (monoserveur)
 const MAX_CLIENTS = 4;
 const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
 const bridgeUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/bridge`;
@@ -150,7 +151,7 @@ export function createTransport(emit, setNet, setLink) {
       publish();
       try {
         await spawn(c);
-        const m = await request({ type: "tcp_connect", clientId: c.id, host, port: Number(port), user, password, etape }, 30000);
+        const m = await request({ type: "tcp_connect", clientId: c.id, host, port: Number(port), user, password, etape }, etape === "mono" ? SANS_LIMITE : 30000);
         absorb(m);
         c.pid = m.clientPid ?? c.pid;
         c.port = m.clientPort ?? c.port;
