@@ -1,9 +1,0 @@
-{
-  "name": "pont-sockets",
-  "private": true,
-  "version": "1.0.0",
-  "description": "Passerelle WebSocket <-> serveurs C (UDP et TCP) pour l'interface React",
-  "main": "pont.js",
-  "scripts": { "start": "node pont.js" },
-  "dependencies": { "ws": "^8.18.0" }
-}

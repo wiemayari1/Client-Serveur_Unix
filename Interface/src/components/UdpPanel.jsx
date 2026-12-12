@@ -1,52 +1,73 @@
 import { useState } from "react";
-import { NMAX } from "../transport.js";
-import { udpEnvoi, udpReponse } from "../ladder.js";
 
-export default function UdpPanel({ transport, host, port, ajouter }) {
-  const [nImpose, setNImpose] = useState("");
-  const [occupe, setOccupe] = useState(false);
-  const [erreur, setErreur] = useState("");
-  const [essai, setEssai] = useState(null);
+export default function UdpPanel({ transport, host, port }) {
+  const [nmax, setNmax] = useState(20);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [runs, setRuns] = useState([]);
 
-  async function envoyer() {
-    const n = nImpose === "" ? 1 + Math.floor(Math.random() * NMAX) : Number(nImpose);
-    setOccupe(true);
-    setErreur("");
-    ajouter(udpEnvoi(n), "udp");
+  async function send() {
+    const max = Math.max(1, Math.min(500, Number(nmax) || 1));
+    const n = 1 + Math.floor(Math.random() * max);
+    setBusy(true);
+    setError("");
     try {
       const { numbers } = await transport.udp({ host, port, n });
-      ajouter(udpReponse(n), "udp");
-      setEssai({ n, numbers });
+      setRuns((r) => [{ id: Date.now(), n, numbers }, ...r].slice(0, 6));
     } catch (e) {
-      ajouter([{ c: "recvfrom() : pas de réponse", s: n > NMAX ? "n > NMAX : « Nombre invalide ! »" : "" }], "udp");
-      setErreur(e.message);
+      setError(e.message);
     } finally {
-      setOccupe(false);
+      setBusy(false);
     }
   }
 
-  return (
-    <fieldset className="client">
-      <legend>Client UDP</legend>
-      <p className="aide">
-        Le client tire n entre 1 et NMAX ({NMAX}), l'envoie dans un datagramme, puis affiche les n nombres que le serveur renvoie.
-      </p>
-      <label className="champ">
-        n imposé <small>(vide = aléatoire entre 1 et {NMAX})</small>
-        <input type="number" min="1" value={nImpose} onChange={(e) => setNImpose(e.target.value)} placeholder="aléatoire" />
-      </label>
-      <button className="action" onClick={envoyer} disabled={occupe}>
-        {occupe ? "En attente de la réponse…" : "Envoyer à " + host + ":" + port}
-      </button>
-      {erreur && <p className="erreur" role="alert">{erreur}</p>}
+  const cur = runs[0];
+  const stats = cur && {
+    min: Math.min(...cur.numbers),
+    max: Math.max(...cur.numbers),
+    avg: Math.round(cur.numbers.reduce((a, b) => a + b, 0) / cur.numbers.length),
+  };
 
-      {essai && (
-        <div className="sortie">
-          <p>Nombre généré : {essai.n}</p>
-          <p>Les nombres reçus du serveur :</p>
-          <p className="nombres">{essai.numbers.join(" ")}</p>
-        </div>
-      )}
-    </fieldset>
+  return (
+    <div className="panel udp">
+      <div className="col controls">
+        <h2>Client UDP</h2>
+        <p>Tire un nombre <b>n</b> entre 1 et NMAX, l’envoie au serveur, puis affiche les n nombres tirés au sort qu’il renvoie.</p>
+        <label>NMAX
+          <input type="number" min="1" max="500" value={nmax} onChange={(e) => setNmax(e.target.value)} />
+        </label>
+        <button className="primary" onClick={send} disabled={busy}>
+          {busy ? "En attente du serveur…" : "Tirer n et envoyer"}
+        </button>
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
+
+      <div className="col result">
+        {!cur ? (
+          <p className="empty">Aucune réponse pour l’instant. Lancez un envoi : le serveur doit répondre avec exactement n nombres.</p>
+        ) : (
+          <>
+            <div className="bignum">
+              <span>n envoyé</span>
+              <strong>{cur.n}</strong>
+              <span className="meta">min {stats.min} · max {stats.max} · moyenne {stats.avg}</span>
+            </div>
+            <ul className="chips" aria-label="Nombres reçus">
+              {cur.numbers.map((x, i) => <li key={i}>{x}</li>)}
+            </ul>
+            {runs.length > 1 && (
+              <div className="history">
+                <h3>Échanges précédents</h3>
+                <ul>
+                  {runs.slice(1).map((r) => (
+                    <li key={r.id}>n = {r.n} : {r.numbers.slice(0, 8).join(", ")}{r.numbers.length > 8 ? "…" : ""}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
