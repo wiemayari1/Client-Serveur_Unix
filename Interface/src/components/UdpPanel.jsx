@@ -1,13 +1,15 @@
 import { useState } from "react";
 
+const NMAX = 100; // NMAX du serveur UDP
+
 export default function UdpPanel({ transport, host, port }) {
-  const [nmax, setNmax] = useState(20);
+  const [nmax, setNmax] = useState(NMAX);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [runs, setRuns] = useState([]);
 
   async function send() {
-    const max = Math.max(1, Math.min(500, Number(nmax) || 1));
+    const max = Math.max(1, Math.min(NMAX, Number(nmax) || 1));
     const n = 1 + Math.floor(Math.random() * max);
     setBusy(true);
     setError("");
@@ -32,9 +34,8 @@ export default function UdpPanel({ transport, host, port }) {
     <div className="panel udp">
       <div className="col controls">
         <h2>Client UDP</h2>
-        <p>Tire un nombre <b>n</b> entre 1 et NMAX, l’envoie au serveur, puis affiche les n nombres tirés au sort qu’il renvoie.</p>
         <label>NMAX
-          <input type="number" min="1" max="500" value={nmax} onChange={(e) => setNmax(e.target.value)} />
+          <input type="number" min="1" max={NMAX} value={nmax} onChange={(e) => setNmax(e.target.value)} />
         </label>
         <button className="primary" onClick={send} disabled={busy}>
           {busy ? "En attente du serveur…" : "Tirer n et envoyer"}
@@ -44,7 +45,7 @@ export default function UdpPanel({ transport, host, port }) {
 
       <div className="col result">
         {!cur ? (
-          <p className="empty">Aucune réponse pour l’instant. Lancez un envoi : le serveur doit répondre avec exactement n nombres.</p>
+          <p className="empty">Aucune réponse pour l’instant.</p>
         ) : (
           <>
             <div className="bignum">
