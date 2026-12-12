@@ -1,6 +1,7 @@
 // Retrouve les PID des serveurs C en lisant /proc (Linux, WSL).
 // Aucun outil externe : ni ss, ni lsof. Hors Linux, les PID restent inconnus.
 import fs from "node:fs";
+import path from "node:path";
 
 const LISTEN = "0A";
 const ESTABLISHED = "01";
@@ -65,4 +66,9 @@ export function peers(port) {
   const rows = tcp().filter((r) => r.lport === port && r.state === ESTABLISHED);
   const own = owners(new Set(rows.map((r) => r.inode)));
   return rows.map((r) => ({ pid: own.get(r.inode) ?? null, peerPort: r.rport }));
+}
+
+// nom du programme qui tourne sous ce PID (ex. "serveur_mono"), ou null si on ne peut pas le lire
+export function programOf(pid) {
+  try { return path.basename(fs.readlinkSync(`/proc/${pid}/exe`)).replace(/ \(deleted\)$/, ""); } catch { return null; }
 }

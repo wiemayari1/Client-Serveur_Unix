@@ -117,6 +117,9 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         size_t pos = (size_t)snprintf(reponse, NMAX, "Liste des fichiers de %s :\n", rep);
         struct dirent *e;
         while ((e = readdir(d)) != NULL) {
+            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
+                continue;  /* on masque . et .. */
+            }
             size_t l = strlen(e->d_name);
             if (pos + l + 2 >= NMAX - 16) {
                 strcpy(reponse + pos, "...\n");

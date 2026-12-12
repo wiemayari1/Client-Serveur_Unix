@@ -152,6 +152,9 @@ int main(int argc, char *argv[])
                                            "Liste des fichiers de %s :\n", dossier);
 
                     while ((entree = readdir(d)) != NULL) {
+                        if (strcmp(entree->d_name, ".") == 0 || strcmp(entree->d_name, "..") == 0) {
+                            continue;  /* on masque . et .. */
+                        }
                         l = strlen(entree->d_name);
                         if (pos + l + 2 >= sizeof(reponse) - 16) {
                             strcpy(reponse + pos, "...\n");

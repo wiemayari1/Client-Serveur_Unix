@@ -17,14 +17,13 @@ const LOCAL = ["localhost", "127.0.0.1", "::1", "0.0.0.0", os.hostname()];
 
 export default function bridge() {
   const root = projectRoot(path.resolve(here, ".."));
-  const tried = new Set(); // configurations déjà démarrées automatiquement
+  const tried = new Set(); // configurations dont le démarrage automatique a échoué (pas de nouvel essai toutes les 3 s)
 
   async function ensure(m) {
     if (!root || !LOCAL.includes(String(m.host))) return null;
     const key = `${m.proto}:${m.etape}:${m.port}`;
     if (tried.has(key)) return null;
-    tried.add(key);
-    try { await startServer(root, m); return null; } catch (e) { return e.message; }
+    try { await startServer(root, m); return null; } catch (e) { tried.add(key); return e.message; } // seuls les echecs sont retenus
   }
 
   function attach(httpServer) {
