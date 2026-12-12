@@ -8,9 +8,10 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 
+/* Constantes */
 #define NMAX 4096
 
-/* controle du chemin */
+/* Contrôle du chemin */
 int chemin_autorise(const char *p)
 {
     if (p[0] == '/') return 0;
@@ -20,6 +21,7 @@ int chemin_autorise(const char *p)
 
 int main(int argc, char *argv[])
 {
+    /* Déclarations */
     int s, client;
     int choix, auth;
     int opt = 1;
@@ -37,13 +39,13 @@ int main(int argc, char *argv[])
     DIR *d;
     struct dirent *entree;
 
-    /* arguments */
+    /* Vérification des arguments */
     if (argc != 2) {
         printf("Usage : %s port\n", argv[0]);
         exit(1);
     }
 
-    /* socket */
+    /* Création de la socket */
     s = socket(AF_INET, SOCK_STREAM, 0);
 
     if (s == -1) {
@@ -53,11 +55,12 @@ int main(int argc, char *argv[])
 
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
-    /* adresse et bind */
+    /* Remplissage de l'adresse */
     adrServeur.sin_family = AF_INET;
     adrServeur.sin_addr.s_addr = INADDR_ANY;
     adrServeur.sin_port = htons(atoi(argv[1]));
 
+    /* Attachement */
     if (bind(s, (struct sockaddr *)&adrServeur,
              sizeof(adrServeur)) == -1) {
         perror("Erreur bind");
@@ -65,7 +68,7 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    /* listen */
+    /* Écoute */
     if (listen(s, 5) == -1) {
         perror("Erreur listen");
         close(s);
@@ -74,9 +77,10 @@ int main(int argc, char *argv[])
 
     printf("Serveur TCP en attente...\n");
 
+    /* Boucle principale */
     while (1) {
 
-        /* accept */
+        /* Attente d'un client */
         client = accept(s, (struct sockaddr *)&adrClient, &lgAdr);
 
         if (client == -1) {
@@ -88,7 +92,7 @@ int main(int argc, char *argv[])
 
         debut = time(NULL);
 
-        /* authentification */
+        /* Authentification */
         if (read(client, login, sizeof(login)) <= 0 ||
             read(client, password, sizeof(password)) <= 0) {
             close(client);
@@ -111,7 +115,7 @@ int main(int argc, char *argv[])
 
         printf("Authentification réussie.\n");
 
-        /* services */
+        /* Services */
         while (1) {
 
             if (read(client, &choix, sizeof(choix)) <= 0)
@@ -121,14 +125,14 @@ int main(int argc, char *argv[])
 
             switch (choix) {
 
-                /* date et heure */
+                /* Date et heure */
                 case 1:
                     maintenant = time(NULL);
                     snprintf(reponse, sizeof(reponse),
                              "Date et heure : %s", ctime(&maintenant));
                     break;
 
-                /* liste des fichiers */
+                /* Liste des fichiers */
                 case 2:
                     if (read(client, rep, sizeof(rep)) <= 0)
                         goto fin_client;
@@ -153,7 +157,7 @@ int main(int argc, char *argv[])
 
                     while ((entree = readdir(d)) != NULL) {
                         if (strcmp(entree->d_name, ".") == 0 || strcmp(entree->d_name, "..") == 0) {
-                            continue;  /* on masque . et .. */
+                            continue;
                         }
                         l = strlen(entree->d_name);
                         if (pos + l + 2 >= sizeof(reponse) - 16) {
@@ -168,7 +172,7 @@ int main(int argc, char *argv[])
                     closedir(d);
                     break;
 
-                /* contenu d'un fichier */
+                /* Contenu d'un fichier */
                 case 3:
                     if (read(client, fichier, sizeof(fichier)) <= 0)
                         goto fin_client;
@@ -196,7 +200,7 @@ int main(int argc, char *argv[])
                     }
                     break;
 
-                /* duree de connexion */
+                /* Durée de connexion */
                 case 4:
                     maintenant = time(NULL);
                     snprintf(reponse, sizeof(reponse),
@@ -204,12 +208,13 @@ int main(int argc, char *argv[])
                              difftime(maintenant, debut));
                     break;
 
-                /* fin */
+                /* Fin */
                 case 5:
                     strcpy(reponse, "Fin de connexion.");
                     write(client, reponse, sizeof(reponse));
                     goto fin_client;
 
+                /* Choix invalide */
                 default:
                     strcpy(reponse, "Choix invalide.");
             }
@@ -218,11 +223,13 @@ int main(int argc, char *argv[])
                 break;
         }
 
+        /* Fin de connexion */
         fin_client:
         printf("Client déconnecté.\n");
         close(client);
     }
 
+    /* Fermeture de la socket */
     close(s);
     return 0;
 }

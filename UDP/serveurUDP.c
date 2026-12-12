@@ -6,10 +6,12 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 
+/* Constantes */
 #define NMAX 100
 
 int main(int argc, char *argv[])
 {
+    /* Déclarations */
     int s;
     int n, nombres[NMAX];
     int i;
@@ -17,13 +19,13 @@ int main(int argc, char *argv[])
     struct sockaddr_in adrServeur, adrClient;
     socklen_t lgAdr = sizeof(adrClient);
 
-    /* arguments */
+    /* Vérification des arguments */
     if (argc != 2) {
         printf("Usage : %s port\n", argv[0]);
         exit(1);
     }
 
-    /* socket */
+    /* Création de la socket */
     s = socket(AF_INET, SOCK_DGRAM, 0);
 
     if (s == -1) {
@@ -31,24 +33,27 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    /* adresse et bind */
+    /* Remplissage de l'adresse */
     adrServeur.sin_family = AF_INET;
     adrServeur.sin_addr.s_addr = INADDR_ANY;
     adrServeur.sin_port = htons(atoi(argv[1]));
 
+    /* Attachement */
     if (bind(s, (struct sockaddr *)&adrServeur, sizeof(adrServeur)) == -1) {
         perror("Erreur bind");
         close(s);
         exit(1);
     }
 
+    /* Initialisation du générateur de nombres aléatoires */
     srand(time(NULL));
 
-    /* boucle principale */
     printf("Serveur UDP en attente...\n");
 
+    /* Boucle principale */
     while (1) {
 
+        /* Réception de n */
         if (recvfrom(s, &n, sizeof(n), 0, (struct sockaddr *)&adrClient, &lgAdr) == -1) {
             perror("Erreur recvfrom");
             continue;
@@ -61,12 +66,12 @@ int main(int argc, char *argv[])
             continue;
         }
 
-        /* tirage des nombres */
+        /* Tirage des nombres */
         for (i = 0; i < n; i++) {
             nombres[i] = rand() % 100 + 1;
         }
 
-        /* envoi */
+        /* Envoi des nombres */
         if (sendto(s, nombres, n * sizeof(int), 0, (struct sockaddr *)&adrClient, lgAdr) == -1) {
             perror("Erreur sendto");
         }
@@ -75,6 +80,7 @@ int main(int argc, char *argv[])
         }
     }
 
+    /* Fermeture de la socket */
     close(s);
     return 0;
 }

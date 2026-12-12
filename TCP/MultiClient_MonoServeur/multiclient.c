@@ -11,7 +11,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-/* constantes */
+/* Constantes */
 #define NMAX 4096
 #define TL   50
 #define LOGIN_ATTENDU "admin"
@@ -24,7 +24,7 @@
 #define SRV_FIN     5
 #define TP   100
 
-/* messages */
+/* Messages */
 typedef struct {
     char login[TL];
     char password[TL];
@@ -35,7 +35,7 @@ typedef struct {
     char    param[TP];
 } t_requete;
 
-/* lecture et ecriture completes */
+/* Lecture complète */
 static int lire_tout(int fd, void *buf, size_t n)
 {
     size_t lu = 0;
@@ -51,6 +51,7 @@ static int lire_tout(int fd, void *buf, size_t n)
     return 0;
 }
 
+/* Écriture complète */
 static int ecrire_tout(int fd, const void *buf, size_t n)
 {
     size_t ecrit = 0;
@@ -65,9 +66,10 @@ static int ecrire_tout(int fd, const void *buf, size_t n)
     return 0;
 }
 
-/* connexion */
+/* Connexion au serveur */
 static int connecter_serveur(const char *hote, int port)
 {
+    /* Déclarations */
     struct sockaddr_in adr;
     struct hostent *hp = gethostbyname(hote);
     if (hp == NULL) {
@@ -82,6 +84,7 @@ static int connecter_serveur(const char *hote, int port)
     adr.sin_port = htons(port);
     memcpy(&adr.sin_addr, hp->h_addr_list[0], hp->h_length);
 
+    /* Connexion */
     if (connect(s, (struct sockaddr *)&adr, sizeof(adr)) == -1) {
         perror("Erreur connect");
         close(s);
@@ -90,7 +93,7 @@ static int connecter_serveur(const char *hote, int port)
     return s;
 }
 
-/* saisie clavier */
+/* Saisie au clavier */
 static void lire_ligne(const char *invite, char *dst, size_t n)
 {
     printf("%s", invite);
@@ -102,6 +105,7 @@ static void lire_ligne(const char *invite, char *dst, size_t n)
     dst[strcspn(dst, "\n")] = '\0';
 }
 
+/* Saisie d'un entier */
 static int lire_entier(const char *invite)
 {
     char buf[32], *fin;
@@ -111,15 +115,16 @@ static int lire_entier(const char *invite)
     return (int)v;
 }
 
-/* programme principal */
 int main(int argc, char *argv[])
 {
+    /* Déclarations */
     int s, choix;
     int32_t auth;
     t_auth a;
     t_requete rq;
     char reponse[NMAX];
 
+    /* Vérification des arguments */
     if (argc != 3) {
         printf("Usage : %s nom_serveur port\n", argv[0]);
         exit(1);
@@ -127,12 +132,13 @@ int main(int argc, char *argv[])
 
     signal(SIGPIPE, SIG_IGN);
 
+    /* Connexion au serveur */
     s = connecter_serveur(argv[1], atoi(argv[2]));
     if (s == -1)
         exit(1);
     printf("Connexion reussie.\n");
 
-    /* authentification */
+    /* Authentification */
     memset(&a, 0, sizeof(a));
     lire_ligne("Login : ", a.login, TL);
     lire_ligne("Mot de passe : ", a.password, TL);
@@ -150,7 +156,7 @@ int main(int argc, char *argv[])
     }
     printf("Authentification reussie !\n");
 
-    /* menu */
+    /* Menu des services */
     do {
         printf("\n===== MENU DES SERVICES =====\n");
         printf("1. Date et heure\n");
@@ -159,10 +165,12 @@ int main(int argc, char *argv[])
         printf("4. Duree de connexion\n");
         printf("5. Fin\n");
 
+        /* Choix du service */
         choix = lire_entier("Votre choix : ");
         if (choix == -1 && feof(stdin))
             choix = SRV_FIN;
 
+        /* Préparation de la requête */
         memset(&rq, 0, sizeof(rq));
         rq.choix = htonl(choix);
 
@@ -171,16 +179,19 @@ int main(int argc, char *argv[])
         else if (choix == SRV_FICHIER)
             lire_ligne("Nom du fichier : ", rq.param, TP);
 
+        /* Envoi et réception */
         if (ecrire_tout(s, &rq, sizeof(rq)) < 0 ||
             lire_tout(s, reponse, NMAX) < 0) {
             printf("Serveur deconnecte.\n");
             break;
         }
+        /* Affichage du résultat */
         reponse[NMAX - 1] = '\0';
         printf("\nResultat :\n%s\n", reponse);
 
     } while (choix != SRV_FIN);
 
+    /* Fermeture de la socket */
     close(s);
     return 0;
 }

@@ -7,10 +7,12 @@
 #include <netinet/in.h>
 #include <netdb.h>
 
+/* Constantes */
 #define NMAX 4096
 
 int main(int argc, char *argv[])
 {
+    /* Déclarations */
     int s, auth, choix;
     struct sockaddr_in adrServeur;
     struct hostent *hp;
@@ -21,13 +23,13 @@ int main(int argc, char *argv[])
     char rep[100] = {0};
     char reponse[NMAX];
 
-    /* arguments */
+    /* Vérification des arguments */
     if (argc != 3) {
         printf("Usage : %s nom_serveur port\n", argv[0]);
         exit(1);
     }
 
-    /* socket */
+    /* Création de la socket */
     s = socket(AF_INET, SOCK_STREAM, 0);
 
     if (s == -1) {
@@ -35,7 +37,7 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    /* adresse du serveur */
+    /* Recherche de l'adresse du serveur */
     hp = gethostbyname(argv[1]);
 
     if (hp == NULL) {
@@ -49,7 +51,7 @@ int main(int argc, char *argv[])
 
     memcpy(&adrServeur.sin_addr, hp->h_addr, hp->h_length);
 
-    /* connexion */
+    /* Connexion */
     if (connect(s, (struct sockaddr *)&adrServeur,
                 sizeof(adrServeur)) == -1) {
         perror("Erreur connect");
@@ -59,7 +61,7 @@ int main(int argc, char *argv[])
 
     printf("Connexion réussie.\n");
 
-    /* authentification */
+    /* Authentification */
     printf("Login : ");
     scanf("%49s", login);
 
@@ -83,7 +85,7 @@ int main(int argc, char *argv[])
 
     printf("Authentification réussie !\n");
 
-    /* menu */
+    /* Menu des services */
     do {
         printf("\n===== MENU DES SERVICES =====\n");
         printf("1. Date et heure\n");
@@ -93,6 +95,7 @@ int main(int argc, char *argv[])
         printf("5. Fin\n");
         printf("Votre choix : ");
 
+        /* Choix du service */
         scanf("%d", &choix);
 
         write(s, &choix, sizeof(choix));
@@ -109,6 +112,7 @@ int main(int argc, char *argv[])
             write(s, fichier, sizeof(fichier));
         }
 
+        /* Réponse du serveur */
         if (read(s, reponse, sizeof(reponse)) <= 0) {
             printf("Serveur déconnecté.\n");
             break;
@@ -118,6 +122,7 @@ int main(int argc, char *argv[])
 
     } while (choix != 5);
 
+    /* Fermeture de la socket */
     close(s);
 
     return 0;

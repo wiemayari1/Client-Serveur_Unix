@@ -15,7 +15,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-/* constantes */
+/* Constantes */
 #define NMAX 4096
 #define TL   50
 #define LOGIN_ATTENDU "admin"
@@ -28,7 +28,7 @@
 #define SRV_FIN     5
 #define TP   104
 
-/* messages */
+/* Messages */
 typedef struct {
     char login[TL];
     char password[TL];
@@ -47,7 +47,7 @@ typedef struct {
     char    param[TP];
 } t_requete;
 
-/* lecture et ecriture completes */
+/* Lecture complète */
 static int lire_tout(int fd, void *buf, size_t n)
 {
     size_t lu = 0;
@@ -63,6 +63,7 @@ static int lire_tout(int fd, void *buf, size_t n)
     return 0;
 }
 
+/* Écriture complète */
 static int ecrire_tout(int fd, const void *buf, size_t n)
 {
     size_t ecrit = 0;
@@ -77,7 +78,7 @@ static int ecrire_tout(int fd, const void *buf, size_t n)
     return 0;
 }
 
-/* services */
+/* Contrôle du chemin */
 static int chemin_autorise(const char *p)
 {
     if (p[0] == '/') return 0;
@@ -85,14 +86,16 @@ static int chemin_autorise(const char *p)
     return 1;
 }
 
+/* Services */
 static int traiter_service(int choix, const char *param, time_t debut, char *reponse)
 {
+    /* Déclarations */
     time_t maintenant = time(NULL);
     memset(reponse, 0, NMAX);
 
     switch (choix) {
 
-    /* date et heure */
+    /* Date et heure */
     case SRV_DATE: {
         struct tm tm;
         char buf[64];
@@ -102,7 +105,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
-    /* liste des fichiers */
+    /* Liste des fichiers */
     case SRV_LISTE: {
         const char *rep = param[0] ? param : ".";
         if (!chemin_autorise(rep)) {
@@ -118,7 +121,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         struct dirent *e;
         while ((e = readdir(d)) != NULL) {
             if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
-                continue;  /* on masque . et .. */
+                continue;
             }
             size_t l = strlen(e->d_name);
             if (pos + l + 2 >= NMAX - 16) {
@@ -133,7 +136,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
-    /* contenu d'un fichier */
+    /* Contenu d'un fichier */
     case SRV_FICHIER: {
         struct stat st;
         if (param[0] == '\0') {
@@ -157,24 +160,25 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
-    /* duree de connexion */
+    /* Durée de connexion */
     case SRV_DUREE:
         snprintf(reponse, NMAX, "Duree de connexion : %.0f secondes",
                  difftime(maintenant, debut));
         break;
 
-    /* fin */
+    /* Fin */
     case SRV_FIN:
         strcpy(reponse, "Fin de connexion.");
         return 1;
 
+    /* Choix invalide */
     default:
         strcpy(reponse, "Choix invalide.");
     }
     return 0;
 }
 
-/* signaux */
+/* Handler SIGCHLD */
 static void gestionnaire_sigchld(int sig)
 {
     int sauve = errno;
@@ -184,6 +188,7 @@ static void gestionnaire_sigchld(int sig)
     errno = sauve;
 }
 
+/* Installation des handlers */
 static void installer_signaux(void)
 {
     struct sigaction sa;
@@ -195,9 +200,10 @@ static void installer_signaux(void)
     signal(SIGPIPE, SIG_IGN);
 }
 
-/* socket d'ecoute */
+/* Création de la socket d'écoute */
 static int creer_socket_ecoute(int port)
 {
+    /* Déclarations */
     struct sockaddr_in adr;
     int opt = 1;
     int s = socket(AF_INET, SOCK_STREAM, 0);
@@ -210,11 +216,13 @@ static int creer_socket_ecoute(int port)
     adr.sin_addr.s_addr = INADDR_ANY;
     adr.sin_port = htons(port);
 
+    /* Attachement */
     if (bind(s, (struct sockaddr *)&adr, sizeof(adr)) == -1) {
         perror("Erreur bind");
         close(s);
         return -1;
     }
+    /* Écoute */
     if (listen(s, 10) == -1) {
         perror("Erreur listen");
         close(s);
@@ -223,7 +231,7 @@ static int creer_socket_ecoute(int port)
     return s;
 }
 
-/* roles des serveurs */
+/* Rôles des serveurs */
 #define NB_ROLES 5
 
 static const char *NOMS[NB_ROLES] = {
@@ -231,9 +239,10 @@ static const char *NOMS[NB_ROLES] = {
     "contenu d'un fichier", "duree de connexion"
 };
 
-/* serveur d'authentification */
+/* Serveur d'authentification */
 static void traiter_auth(int c, int32_t token)
 {
+    /* Déclarations */
     t_auth a;
     t_rep_auth r;
 
@@ -255,9 +264,10 @@ static void traiter_auth(int c, int32_t token)
     ecrire_tout(c, &r, sizeof(r));
 }
 
-/* serveur de service */
+/* Serveur de service */
 static void traiter_requete(int c, int role, int32_t token)
 {
+    /* Déclarations */
     t_requete rq;
     char reponse[NMAX];
 
@@ -265,6 +275,7 @@ static void traiter_requete(int c, int role, int32_t token)
         return;
     rq.param[TP - 1] = '\0';
 
+    /* Vérification du jeton */
     if ((int32_t)ntohl(rq.token) != token) {
         memset(reponse, 0, NMAX);
         strcpy(reponse, "Acces refuse : session invalide.");
@@ -277,14 +288,16 @@ static void traiter_requete(int c, int role, int32_t token)
     ecrire_tout(c, reponse, NMAX);
 }
 
-/* boucle d'un serveur */
+/* Boucle d'un serveur */
 static void boucle_serveur(int ecoute, int role, int32_t token)
 {
+    /* Installation des handlers */
     installer_signaux();
 
     while (1) {
         struct sockaddr_in adr;
         socklen_t lg = sizeof(adr);
+        /* Attente d'une connexion */
         int c = accept(ecoute, (struct sockaddr *)&adr, &lg);
 
         if (c == -1) {
@@ -293,6 +306,7 @@ static void boucle_serveur(int ecoute, int role, int32_t token)
             continue;
         }
 
+        /* Création d'un fils */
         pid_t pid = fork();
         if (pid == -1) {
             perror("Erreur fork");
@@ -312,12 +326,13 @@ static void boucle_serveur(int ecoute, int role, int32_t token)
     }
 }
 
-/* programme principal */
 int main(int argc, char *argv[])
 {
+    /* Déclarations */
     int ecoute[NB_ROLES];
     int port, r, j;
 
+    /* Vérification des arguments */
     if (argc != 2) {
         printf("Usage : %s port\n", argv[0]);
         exit(1);
@@ -327,11 +342,12 @@ int main(int argc, char *argv[])
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGPIPE, SIG_IGN);
 
+    /* Initialisation du générateur de nombres aléatoires */
     srand((unsigned)time(NULL) ^ (unsigned)getpid());
     int32_t token = (int32_t)(((uint32_t)rand() << 8) ^ (uint32_t)rand());
     if (token == 0) token = 1;
 
-    /* sockets d'ecoute */
+    /* Création des sockets d'écoute */
     for (r = 0; r < NB_ROLES; r++) {
         ecoute[r] = creer_socket_ecoute(port + r);
         if (ecoute[r] == -1) {
@@ -340,11 +356,12 @@ int main(int argc, char *argv[])
         }
     }
 
+    /* Affichage des ports */
     printf("Serveur multiservice (pid %d) :\n", getpid());
     for (r = 0; r < NB_ROLES; r++)
         printf("  port %d -> %s\n", port + r, NOMS[r]);
 
-    /* un processus par serveur */
+    /* Un processus par serveur */
     for (r = 0; r < NB_ROLES; r++) {
         pid_t pid = fork();
         if (pid == -1) {
@@ -359,10 +376,11 @@ int main(int argc, char *argv[])
         }
     }
 
+    /* Fermeture des sockets */
     for (r = 0; r < NB_ROLES; r++)
         close(ecoute[r]);
 
-    /* attente des fils */
+    /* Attente des fils */
     while (wait(NULL) > 0 || errno == EINTR)
         ;
     return 0;

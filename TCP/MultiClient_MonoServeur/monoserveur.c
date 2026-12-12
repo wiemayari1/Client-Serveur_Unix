@@ -14,7 +14,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-/* constantes */
+/* Constantes */
 #define NMAX 4096
 #define TL   50
 #define LOGIN_ATTENDU "admin"
@@ -27,7 +27,7 @@
 #define SRV_FIN     5
 #define TP   100
 
-/* messages */
+/* Messages */
 typedef struct {
     char login[TL];
     char password[TL];
@@ -38,7 +38,7 @@ typedef struct {
     char    param[TP];
 } t_requete;
 
-/* lecture et ecriture completes */
+/* Lecture complète */
 static int lire_tout(int fd, void *buf, size_t n)
 {
     size_t lu = 0;
@@ -54,6 +54,7 @@ static int lire_tout(int fd, void *buf, size_t n)
     return 0;
 }
 
+/* Écriture complète */
 static int ecrire_tout(int fd, const void *buf, size_t n)
 {
     size_t ecrit = 0;
@@ -68,7 +69,7 @@ static int ecrire_tout(int fd, const void *buf, size_t n)
     return 0;
 }
 
-/* services */
+/* Contrôle du chemin */
 static int chemin_autorise(const char *p)
 {
     if (p[0] == '/') return 0;
@@ -76,14 +77,16 @@ static int chemin_autorise(const char *p)
     return 1;
 }
 
+/* Services */
 static int traiter_service(int choix, const char *param, time_t debut, char *reponse)
 {
+    /* Déclarations */
     time_t maintenant = time(NULL);
     memset(reponse, 0, NMAX);
 
     switch (choix) {
 
-    /* date et heure */
+    /* Date et heure */
     case SRV_DATE: {
         struct tm tm;
         char buf[64];
@@ -93,7 +96,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
-    /* liste des fichiers */
+    /* Liste des fichiers */
     case SRV_LISTE: {
         const char *rep = param[0] ? param : ".";
         if (!chemin_autorise(rep)) {
@@ -109,7 +112,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         struct dirent *e;
         while ((e = readdir(d)) != NULL) {
             if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
-                continue;  /* on masque . et .. */
+                continue;
             }
             size_t l = strlen(e->d_name);
             if (pos + l + 2 >= NMAX - 16) {
@@ -124,7 +127,7 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
-    /* contenu d'un fichier */
+    /* Contenu d'un fichier */
     case SRV_FICHIER: {
         struct stat st;
         if (param[0] == '\0') {
@@ -148,24 +151,25 @@ static int traiter_service(int choix, const char *param, time_t debut, char *rep
         break;
     }
 
-    /* duree de connexion */
+    /* Durée de connexion */
     case SRV_DUREE:
         snprintf(reponse, NMAX, "Duree de connexion : %.0f secondes",
                  difftime(maintenant, debut));
         break;
 
-    /* fin */
+    /* Fin */
     case SRV_FIN:
         strcpy(reponse, "Fin de connexion.");
         return 1;
 
+    /* Choix invalide */
     default:
         strcpy(reponse, "Choix invalide.");
     }
     return 0;
 }
 
-/* signaux */
+/* Handler SIGCHLD */
 static void gestionnaire_sigchld(int sig)
 {
     int sauve = errno;
@@ -175,6 +179,7 @@ static void gestionnaire_sigchld(int sig)
     errno = sauve;
 }
 
+/* Installation des handlers */
 static void installer_signaux(void)
 {
     struct sigaction sa;
@@ -186,9 +191,10 @@ static void installer_signaux(void)
     signal(SIGPIPE, SIG_IGN);
 }
 
-/* socket d'ecoute */
+/* Création de la socket d'écoute */
 static int creer_socket_ecoute(int port)
 {
+    /* Déclarations */
     struct sockaddr_in adr;
     int opt = 1;
     int s = socket(AF_INET, SOCK_STREAM, 0);
@@ -201,11 +207,13 @@ static int creer_socket_ecoute(int port)
     adr.sin_addr.s_addr = INADDR_ANY;
     adr.sin_port = htons(port);
 
+    /* Attachement */
     if (bind(s, (struct sockaddr *)&adr, sizeof(adr)) == -1) {
         perror("Erreur bind");
         close(s);
         return -1;
     }
+    /* Écoute */
     if (listen(s, 10) == -1) {
         perror("Erreur listen");
         close(s);
@@ -214,15 +222,16 @@ static int creer_socket_ecoute(int port)
     return s;
 }
 
-/* dialogue avec un client */
+/* Dialogue avec un client */
 static void traiter_client(int client)
 {
+    /* Déclarations */
     time_t debut = time(NULL);
     t_auth a;
     t_requete rq;
     char reponse[NMAX];
 
-    /* authentification */
+    /* Authentification */
     if (lire_tout(client, &a, sizeof(a)) < 0)
         return;
     a.login[TL - 1] = '\0';
@@ -240,7 +249,7 @@ static void traiter_client(int client)
     }
     printf("[fils %d] Authentification reussie.\n", getpid());
 
-    /* boucle de service */
+    /* Services */
     while (lire_tout(client, &rq, sizeof(rq)) == 0) {
         rq.param[TP - 1] = '\0';
         int fin = traiter_service(ntohl(rq.choix), rq.param, debut, reponse);
@@ -251,26 +260,30 @@ static void traiter_client(int client)
     }
 }
 
-/* programme principal */
 int main(int argc, char *argv[])
 {
+    /* Vérification des arguments */
     if (argc != 2) {
         printf("Usage : %s port\n", argv[0]);
         exit(1);
     }
 
     setvbuf(stdout, NULL, _IOLBF, 0);
+    /* Installation des handlers */
     installer_signaux();
 
+    /* Création de la socket d'écoute */
     int s = creer_socket_ecoute(atoi(argv[1]));
     if (s == -1)
         exit(1);
 
     printf("Serveur TCP parallele en attente sur le port %s (pid %d)...\n", argv[1], getpid());
 
+    /* Boucle principale */
     while (1) {
         struct sockaddr_in adrClient;
         socklen_t lgAdr = sizeof(adrClient);
+        /* Attente d'un client */
         int client = accept(s, (struct sockaddr *)&adrClient, &lgAdr);
 
         if (client == -1) {
@@ -279,7 +292,7 @@ int main(int argc, char *argv[])
             continue;
         }
 
-        /* un fils par client */
+        /* Création d'un fils */
         pid_t pid = fork();
         if (pid == -1) {
             perror("Erreur fork");
@@ -287,7 +300,7 @@ int main(int argc, char *argv[])
             continue;
         }
 
-        /* fils */
+        /* Fils */
         if (pid == 0) {
             close(s);
             printf("[fils %d] Client connecte : %s:%d\n", getpid(), inet_ntoa(adrClient.sin_addr), ntohs(adrClient.sin_port));
@@ -297,7 +310,7 @@ int main(int argc, char *argv[])
             _exit(0);
         }
 
-        /* pere */
+        /* Père */
         close(client);
     }
 
