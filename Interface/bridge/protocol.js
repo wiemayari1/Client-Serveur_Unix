@@ -1,37 +1,40 @@
-// Protocole réel avec les serveurs C du projet (structures binaires du code source).
-// Utilisé par un processus « client » (bridge/client.js) : un client = un processus.
 import net from "node:net";
 import dgram from "node:dgram";
 import os from "node:os";
 import { listeners, peers } from "./proc.js";
 
-const NMAX_UDP = 100;     // NMAX du serveur UDP
-const REPLY = 4096;       // NMAX des réponses TCP
-const TL = 50;            // login / mot de passe
+// Déclarations
+const NMAX_UDP = 100;
+const REPLY = 4096;
+const TL = 50;
 const LE = os.endianness() === "LE";
 
 const FILE_OF = { time: 1, ls: 2, cat: 3, uptime: 4 };
 const ROLES = ["auth", "time", "ls", "cat", "uptime"];
 
-/* ------------------------------ utilitaires ------------------------------ */
+// Utilitaires
 export class Fail extends Error {}
 const now = () => Number(process.hrtime.bigint() / 1000n) / 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Texte vers tampon
 function fixed(text, size) {
   const b = Buffer.alloc(size);
   b.write(String(text ?? ""), 0, size - 1, "utf8");
   return b;
 }
+// Tampon vers texte
 const cstr = (buf) => {
   const i = buf.indexOf(0);
   return buf.subarray(0, i < 0 ? buf.length : i).toString("utf8").replace(/\s+$/, "");
 };
+// Vérification du port
 export function checkPort(p, extra = 0) {
   const n = Number(p);
   if (!Number.isInteger(n) || n < 1 || n + extra > 65535) throw new Fail(`Port invalide : ${p}`);
   return n;
 }
+// Message d'erreur
 export function explain(e, host, port) {
   if (e instanceof Fail) return e.message;
   switch (e?.code) {
@@ -42,7 +45,6 @@ export function explain(e, host, port) {
   }
 }
 
-// Lecture d'un nombre exact d'octets sur un flux TCP.
 class Reader {
   constructor(sock) {
     this.buf = Buffer.alloc(0);
@@ -67,6 +69,7 @@ class Reader {
   }
 }
 
+// Connexion TCP
 function dial(host, port, ms = 4000) {
   return new Promise((resolve, reject) => {
     const sock = net.connect({ host, port, family: 4 });
@@ -76,11 +79,12 @@ function dial(host, port, ms = 4000) {
   });
 }
 
-/* --------------------------------- UDP ---------------------------------- */
+// UDP
 async function udp({ host, port, n }) {
   port = checkPort(port);
   n = Number(n);
   if (!Number.isInteger(n) || n < 1 || n > NMAX_UDP) throw new Fail(`n doit être compris entre 1 et ${NMAX_UDP} (NMAX du serveur).`);
+  // Création de la socket
   const sock = dgram.createSocket("udp4");
   try {
     const t0 = now();
@@ -107,15 +111,11 @@ async function udp({ host, port, n }) {
   } catch (e) {
     throw new Fail(e?.code === "ECONNREFUSED" ? `Aucun serveur UDP n'écoute sur ${host}:${port}.` : explain(e, host, port));
   } finally {
-    try { sock.close(); } catch { /* déjà fermé */ }
+    try { sock.close(); } catch { }
   }
 }
 
-/* --------------------------------- TCP ---------------------------------- */
-// Une session par connexion WebSocket. Trois protocoles, un par étape du projet :
-//   mono         : int natif + param[100]       ; auth : int natif (4 o)
-//   multiclient  : int32 réseau + param[100]    ; auth : int32 réseau (4 o)
-//   multiservice : {choix, jeton, debut, param[104]} sur le port P+choix ; auth : {ok, jeton, debut} (16 o)
+// TCP
 function serversFor(etape, port) {
   if (etape === "multiservice") {
     const l = listeners(ROLES.map((_, i) => port + i));
@@ -124,12 +124,12 @@ function serversFor(etape, port) {
   return { srv: { port, ...listeners([port])[port] } };
 }
 
-// PID du fils créé par le serveur (fork) pour cette connexion : celui qui possède l'autre bout du socket.
 function childPidOf(etape, port, sock) {
   if (etape !== "multiclient" || !sock) return null;
   return peers(port).find((p) => p.pid && p.peerPort === sock.localPort)?.pid ?? null;
 }
 
+// Authentification
 async function tcpConnect(s, { host, port, user, password, etape }) {
   if (!["mono", "multiclient", "multiservice"].includes(etape)) throw new Fail("Étape inconnue.");
   port = checkPort(port, etape === "multiservice" ? 4 : 0);
@@ -159,7 +159,7 @@ async function tcpConnect(s, { host, port, user, password, etape }) {
     if (ok === 0) throw new Fail("Identifiants refusés par le serveur.");
     Object.assign(s, { etape, host, port, sock, rd });
     sock.on("close", () => { if (s.sock === sock) s.sock = null; });
-    await sleep(30); // laisse le fils du serveur apparaître dans /proc
+    await sleep(30);
     s.childPid = childPidOf(etape, port, sock);
     return { ms: now() - t0, bytesOut: 100, bytesIn: 4, clientPid: process.pid, clientPort: sock.localPort, childPid: s.childPid, serverPid: s.childPid ?? serversFor(etape, port).srv.pid, servers: serversFor(etape, port) };
   } catch (e) {
@@ -168,6 +168,7 @@ async function tcpConnect(s, { host, port, user, password, etape }) {
   }
 }
 
+// Appel d'un service
 async function tcpCall(s, { service, arg }) {
   const choix = FILE_OF[service];
   if (!choix) throw new Fail("Service inconnu.");
@@ -196,8 +197,6 @@ async function tcpCall(s, { service, arg }) {
     } finally { sock?.destroy(); }
   }
 
-  // mono : l'entier, puis le paramètre seulement pour les services 2 et 3
-  // multiclient : toujours la structure complète {choix, param[100]}
   const head = Buffer.alloc(4);
   s.etape === "mono" ? (LE ? head.writeInt32LE(choix) : head.writeInt32BE(choix)) : head.writeInt32BE(choix);
   const withParam = s.etape === "multiclient" || choix === 2 || choix === 3;
@@ -210,6 +209,7 @@ async function tcpCall(s, { service, arg }) {
   }
 }
 
+// Fin de connexion
 async function tcpClose(s, silent = false) {
   if (s.etape === "multiservice") { s.etape = null; s.token = s.debut = null; return {}; }
   const { sock, rd, etape } = s;
@@ -221,12 +221,11 @@ async function tcpClose(s, silent = false) {
     etape === "mono" ? (LE ? b.writeInt32LE(5) : b.writeInt32BE(5)) : b.writeInt32BE(5);
     sock.write(b);
     if (!silent) await rd.read(REPLY, 1500, "").catch(() => {});
-  } catch { /* le serveur a déjà coupé */ }
+  } catch { }
   sock.destroy();
   return {};
 }
 
-// État des serveurs vu depuis la machine de la passerelle (local uniquement).
 export function probe({ proto, host, port, etape }) {
   const local = ["localhost", "127.0.0.1", "::1", "0.0.0.0", os.hostname()].includes(String(host));
   port = checkPort(port, proto === "tcp" && etape === "multiservice" ? 4 : 0);
@@ -235,8 +234,6 @@ export function probe({ proto, host, port, etape }) {
   return { servers: serversFor(etape, port), clientPid: process.pid };
 }
 
-
-// Une requête JSON de l'interface -> un échange réel avec les serveurs C.
 export function handle(s, m) {
   switch (m.type) {
     case "udp": return udp(m);

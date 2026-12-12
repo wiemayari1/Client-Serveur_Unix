@@ -6,36 +6,40 @@ import { fileURLToPath } from "node:url";
 import { probe, explain, Fail } from "./protocol.js";
 import { projectRoot, startServer, stopAll } from "./servers.js";
 
+// Déclarations
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT = path.join(here, "client.js");
 const LOCAL = ["localhost", "127.0.0.1", "::1", "0.0.0.0", os.hostname()];
 
 export default function bridge() {
   const root = projectRoot(path.resolve(here, ".."));
-  const tried = new Set(); 
+  const tried = new Set();
 
+  // Démarrage du serveur si besoin
   async function ensure(m) {
     if (!root || !LOCAL.includes(String(m.host))) return null;
     const key = `${m.proto}:${m.etape}:${m.port}`;
     if (tried.has(key)) return null;
-    try { await startServer(root, m); return null; } catch (e) { tried.add(key); return e.message; } // seuls les echecs sont retenus
+    try { await startServer(root, m); return null; } catch (e) { tried.add(key); return e.message; }
   }
 
+  // Branchement du WebSocket
   function attach(httpServer) {
     if (!httpServer) return;
     const wss = new WebSocketServer({ noServer: true });
     httpServer.on("upgrade", (req, socket, head) => {
-      if (req.url?.split("?")[0] !== "/bridge") return; 
+      if (req.url?.split("?")[0] !== "/bridge") return;
       let ok = true;
       try { if (req.headers.origin) ok = new URL(req.headers.origin).host === req.headers.host; } catch { ok = false; }
-      if (!ok) return socket.destroy(); 
+      if (!ok) return socket.destroy();
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws));
     });
 
     wss.on("connection", (ws) => {
-      const workers = new Map(); 
+      const workers = new Map();
       const reply = (id, body) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ id, ...body }));
 
+      // Création d'un client
       function spawnClient(clientId) {
         return new Promise((resolve, reject) => {
           const proc = fork(CLIENT, { stdio: ["ignore", "ignore", "ignore", "ipc"] });
@@ -52,12 +56,14 @@ export default function bridge() {
         });
       }
 
+      // Envoi au client
       function toClient(clientId, m) {
         const w = workers.get(clientId);
         if (!w) throw new Fail("Client inconnu.");
         return new Promise((resolve) => { w.pending.set(m.id, { resolve }); w.proc.send(m); });
       }
 
+      // Traitement des requêtes
       async function handle(m) {
         switch (m.type) {
           case "client_new": return spawnClient(m.clientId);
@@ -87,11 +93,13 @@ export default function bridge() {
         }
       }
 
+      // Réception des messages
       ws.on("message", async (raw) => {
         let m;
         try { m = JSON.parse(raw); } catch { return; }
         try { reply(m.id, await handle(m)); } catch (e) { reply(m.id, { error: explain(e, m.host, m.port) }); }
       });
+      // Fermeture
       ws.on("close", () => { for (const w of workers.values()) w.proc.kill("SIGTERM"); workers.clear(); });
     });
   }

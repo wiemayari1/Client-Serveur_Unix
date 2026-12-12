@@ -6,6 +6,7 @@ import UdpPanel from "./components/UdpPanel.jsx";
 import TcpPanel from "./components/TcpPanel.jsx";
 import Trace from "./components/Trace.jsx";
 
+// Heure de l'événement
 const stamp = () => {
   const d = new Date();
   const p = (n, l = 2) => String(n).padStart(l, "0");
@@ -13,6 +14,7 @@ const stamp = () => {
 };
 
 export default function App() {
+  // Déclarations
   const [host, setHost] = useState("localhost");
   const [udpPort, setUdpPort] = useState("5000");
   const [tcpPort, setTcpPort] = useState("6000");
@@ -25,6 +27,7 @@ export default function App() {
   const [net, setNetState] = useState(NET0);
   const nextId = useRef(0);
 
+  // Ajout dans la trace
   const emit = useCallback((e) => {
     const evt = { ...e, id: ++nextId.current, t: stamp() };
     setLast(evt);
@@ -35,6 +38,7 @@ export default function App() {
     servers: patch.servers ? { ...n.servers, ...patch.servers } : n.servers,
   })), []);
 
+  // Création du transport
   const transport = useMemo(() => createTransport(emit, setNet, setLink), [emit, setNet]);
   useEffect(() => {
     setNetState(NET0);
@@ -43,9 +47,9 @@ export default function App() {
     return () => transport.dispose?.();
   }, [transport]);
 
-  // changer d'étape repart d'un seul client
   useEffect(() => { transport.reset?.(); }, [transport, etapeId]);
 
+  // Client actif
   const tcpUp = net.clients.some((c) => c.connected);
   const activeClient = net.clients.find((c) => c.id === activeId) ?? net.clients[0];
   const addClient = () => { const id = transport.addClient?.(); if (id) setActiveId(id); };
@@ -54,7 +58,6 @@ export default function App() {
   const proto = tab === "udp" ? "UDP" : "TCP";
   const port = tab === "udp" ? udpPort : tcpPort;
 
-  // PID et état des vrais serveurs : relevés au changement de réglage, puis toutes les 3 s
   const probeArgs = { proto: tab, host, port, etape: etapeId };
   const probeNow = useCallback(() => transport.probe(probeArgs), [transport, tab, host, port, etapeId]);
   useEffect(() => {
@@ -66,8 +69,10 @@ export default function App() {
 
   const ports = etape.multiService && tab === "tcp" && Number(tcpPort) ? `${tcpPort}–${Number(tcpPort) + 4}` : null;
 
+  // Affichage
   return (
     <div className="app">
+      {/* Choix UDP / TCP */}
       <header className="top">
         <div className="seg big" role="tablist" aria-label="Protocole">
           <button role="tab" className="udp" aria-selected={tab === "udp"} onClick={() => setTab("udp")}>
@@ -79,6 +84,7 @@ export default function App() {
         </div>
       </header>
 
+      {/* Paramètres */}
       <section className="settings" aria-label="Paramètres de connexion">
         <label>Hôte du serveur
           <input value={host} onChange={(e) => setHost(e.target.value)} spellCheck="false" disabled={tcpUp} />
@@ -107,12 +113,14 @@ export default function App() {
         </p>
       )}
 
+      {/* Schéma */}
       <Stage
         proto={proto} etape={etape} host={host} port={port}
         connected={tab === "tcp" && tcpUp} net={net} event={last}
         activeId={activeClient?.id} onSelect={setActiveId} onAddClient={addClient} onRemoveClient={(id) => transport.removeClient?.(id)} onStart={startServer}
       />
 
+      {/* Panneaux */}
       <main>
         <div hidden={tab !== "udp"}><UdpPanel transport={transport} host={host} port={udpPort} /></div>
         <div hidden={tab !== "tcp"}>
@@ -127,6 +135,7 @@ export default function App() {
         </div>
       </main>
 
+      {/* Trace */}
       <Trace trace={trace} onClear={() => { setTrace([]); setLast(null); }} />
     </div>
   );

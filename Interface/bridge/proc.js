@@ -1,12 +1,12 @@
-// Retrouve les PID des serveurs C en lisant /proc (Linux, WSL).
-// Aucun outil externe : ni ss, ni lsof. Hors Linux, les PID restent inconnus.
 import fs from "node:fs";
 import path from "node:path";
 
+// Déclarations
 const LISTEN = "0A";
 const ESTABLISHED = "01";
 const UDP_BOUND = "07";
 
+// Lecture de /proc/net
 function table(file) {
   let txt;
   try { txt = fs.readFileSync(file, "utf8"); } catch { return []; }
@@ -21,7 +21,7 @@ function table(file) {
   });
 }
 
-// inode de socket -> plus petit PID qui le possède (les processus des autres utilisateurs sont ignorés)
+// Propriétaire des sockets
 function owners(inodes) {
   const found = new Map();
   if (inodes.size === 0) return found;
@@ -46,7 +46,7 @@ function owners(inodes) {
 const tcp = () => [...table("/proc/net/tcp"), ...table("/proc/net/tcp6")];
 const udp = () => [...table("/proc/net/udp"), ...table("/proc/net/udp6")];
 
-// { port: { up, pid } } pour des sockets en écoute (TCP) ou liées (UDP)
+// Serveurs à l'écoute
 export function listeners(ports, proto = "tcp") {
   const rows = (proto === "udp" ? udp() : tcp()).filter(
     (r) => ports.includes(r.lport) && r.state === (proto === "udp" ? UDP_BOUND : LISTEN)
@@ -61,14 +61,14 @@ export function listeners(ports, proto = "tcp") {
   return out;
 }
 
-// connexions établies côté serveur sur ce port : [{ pid, peerPort }]
+// Connexions établies
 export function peers(port) {
   const rows = tcp().filter((r) => r.lport === port && r.state === ESTABLISHED);
   const own = owners(new Set(rows.map((r) => r.inode)));
   return rows.map((r) => ({ pid: own.get(r.inode) ?? null, peerPort: r.rport }));
 }
 
-// nom du programme qui tourne sous ce PID (ex. "serveur_mono"), ou null si on ne peut pas le lire
+// Nom du programme
 export function programOf(pid) {
   try { return path.basename(fs.readlinkSync(`/proc/${pid}/exe`)).replace(/ \(deleted\)$/, ""); } catch { return null; }
 }

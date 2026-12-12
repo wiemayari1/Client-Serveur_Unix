@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 
 const pad = (n) => String(n).padStart(2, "0");
 const fmt = (s) => `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
-// réponses d'erreur renvoyées en texte par les serveurs C
 const isError = (t) => /^(Acces refuse|Erreur |Impossible|Choix invalide|Nom de fichier manquant)/.test(t);
 
 export default function TcpPanel({ transport, clientId, label, host, port, etape, services }) {
+  // Déclarations
   const [user, setUser] = useState("admin");
   const [password, setPassword] = useState("1234");
-  const [session, setSession] = useState(null); // { start }
+  const [session, setSession] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [choice, setChoice] = useState(services[0].id);
@@ -23,9 +23,9 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
     return () => clearInterval(t);
   }, [session]);
   useEffect(() => { screen.current?.scrollTo({ top: 0 }); }, [out]);
-  // un changement de transport ou d'étape ferme la session locale
   useEffect(() => { setSession(null); setOut([]); setError(""); }, [transport, etape.id]);
 
+  // Authentification
   async function login(e) {
     e.preventDefault();
     setBusy(true);
@@ -43,6 +43,7 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
     }
   }
 
+  // Exécution du service
   async function run() {
     const svc = services.find((s) => s.id === choice);
     setBusy(true);
@@ -56,18 +57,21 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
     }
   }
 
+  // Fin de connexion
   async function logout() {
     setBusy(true);
-    try { await transport.close(clientId); } catch { /* connexion déjà coupée */ }
+    try { await transport.close(clientId); } catch { }
     setSession(null);
     setBusy(false);
   }
 
+  // Choix du service
   function pick(s) {
     setChoice(s.id);
     setArg(s.arg?.def ?? "");
   }
 
+  // Formulaire de connexion
   if (!session) {
     return (
       <div className="panel tcp">
@@ -86,11 +90,13 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
     );
   }
 
+  // Menu des services
   const svc = services.find((s) => s.id === choice);
   const elapsed = Math.floor((Date.now() - session.start) / 1000);
 
   return (
     <div className="panel tcp session">
+      {/* Menu */}
       <div className="col controls">
         <div className="sess-head">
           <h2>Services{label ? ` · ${label}` : ""}</h2>
@@ -117,6 +123,7 @@ export default function TcpPanel({ transport, clientId, label, host, port, etape
         </div>
       </div>
 
+      {/* Résultats */}
       <div className="col result">
         <div className="console" ref={screen} aria-live="polite">
           {out.map((o) => (

@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ROLES } from "../model.js";
 
+// Déclarations
 const ROW_H = 66;
 const GAP = 10;
 const MAX_CLIENTS = 4;
 const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// Largeur disponible
 function useWidth(ref) {
   const [w, setW] = useState(320);
   useLayoutEffect(() => {
@@ -19,7 +21,7 @@ function useWidth(ref) {
   return w;
 }
 
-// Les lignes « serveur » à afficher selon le protocole et l'étape.
+// Lignes des serveurs
 function buildRows({ proto, etape, port, net, connected }) {
   const p = Number(port) || 0;
   const srv = (k) => net.servers[k] ?? {};
@@ -43,7 +45,6 @@ function buildRows({ proto, etape, port, net, connected }) {
     const waiting = net.clients.filter((c) => c.waiting).length;
     return [{ ...parent, note: waiting ? `${waiting} en attente` : null }];
   }
-  // un emplacement par client : rempli dès que le serveur a fait le fork() de son fils
   const many = net.clients.length > 1;
   const slots = net.clients.map((c, i) => (c.connected
     ? { key: `child:${c.id}`, child: true, title: many ? `fils · Client ${i + 1}` : "fils", sub: `client :${c.port}`, pid: c.child, state: "busy" }
@@ -51,11 +52,13 @@ function buildRows({ proto, etape, port, net, connected }) {
   return [parent, ...slots];
 }
 
+// Tracé d'un fil
 const wire = (w, y0, y1, back) => {
   const m = Math.round(w / 2);
   return back ? `M${w},${y1} C${m},${y1} ${m},${y0} 0,${y0}` : `M0,${y0} C${m},${y0} ${m},${y1} ${w},${y1}`;
 };
 
+// Paquet animé
 function Packet({ event, path, w }) {
   const label = event.label.length > 26 ? event.label.slice(0, 25) + "…" : event.label;
   const bw = Math.min(label.length * 6.4 + 18, w - 8);
@@ -71,7 +74,9 @@ function Packet({ event, path, w }) {
   );
 }
 
+// Schéma client / serveurs
 export default function Stage({ proto, etape, host, port, connected, net, event, activeId, onSelect, onAddClient, onRemoveClient, onStart }) {
+  // Déclarations
   const rows = buildRows({ proto, etape, port, net, connected });
   const H = rows.length * ROW_H + (rows.length - 1) * GAP;
   const wiresRef = useRef(null);
@@ -84,17 +89,15 @@ export default function Stage({ proto, etape, host, port, connected, net, event,
   const down = rows.some((r) => r.state === "down");
   const nbOpen = net.clients.filter((c) => c.connected).length;
 
-  // un cadre par client : chacun s'authentifie et utilise les services de son côté
   const n = net.clients.length;
   const clients = manyClients ? net.clients.map((c, i) => ({
     ...c, num: i + 1,
-    // multiclient : aligné sur son fils ; multiservice : réparti sur la hauteur
     y: multiClientTcp ? yOf(i + 1) : n === 1 ? cy : ROW_H / 2 + (i * (H - ROW_H)) / (n - 1),
     row: i + 1,
   })) : [];
 
+  // Dernier événement
   const fresh = event && event.proto === proto ? event : null;
-  // l'éclat autour des nœuds ne dure qu'un instant après chaque message
   const [pulse, setPulse] = useState(false);
   useEffect(() => {
     if (!fresh) return;
@@ -116,6 +119,7 @@ export default function Stage({ proto, etape, host, port, connected, net, event,
 
   return (
     <section className={`stage ${proto.toLowerCase()} ${manyClients ? "multi" : ""}`} aria-label="Échange entre client et serveur">
+      {/* En-tête */}
       <header className="stage-head">
         <span className="tag">{proto}</span>
         <span>{proto === "UDP" ? "sans connexion" : etape.label}</span>
@@ -132,6 +136,7 @@ export default function Stage({ proto, etape, host, port, connected, net, event,
       </header>
 
       <div className="stage-body">
+        {/* Clients */}
         {manyClients ? (
           <div className="clients" style={{ height: H }}>
             {clients.map((c) => {
@@ -168,26 +173,23 @@ export default function Stage({ proto, etape, host, port, connected, net, event,
           </div>
         )}
 
+        {/* Fils */}
         <div className="wires" ref={wiresRef} style={{ height: H }}>
           <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} aria-hidden="true">
             {manyClients && !multiClientTcp
               ? clients.flatMap((c) => rows.map((r, i) => (
-                  // monoclient : trait plein tant que la connexion reste ouverte ; multiservice : connexions courtes
                   <path key={`${c.id}>${r.key}`} d={wire(w, c.y, yOf(i), false)}
                     className={["wire", isMono && c.connected ? "solid" : "", pulse && fresh?.clientId === c.id && i === active ? "on" : ""].join(" ")} />
                 )))
               : multiClientTcp
               ? clients.flatMap((c) => {
                   const mine = pulse && fresh?.clientId === c.id;
-                  // lien vers le serveur parent (accept) : pointillé
                   const out = [<path key={`${c.id}>srv`} d={wire(w, c.y, yOf(0), false)} className={["wire", mine && active === 0 ? "on" : ""].join(" ")} />];
-                  // connexion établie avec son propre fils : trait plein
                   if (c.connected) out.push(<path key={`${c.id}>fils`} d={wire(w, c.y, c.y, false)} className={["wire solid", mine && active === c.row ? "on" : ""].join(" ")} />);
                   return out;
                 })
               : rows.map((r, i) => {
                   const on = pulse && i === active;
-                  // fil plein = connexion TCP ouverte avec ce processus
                   const live = false;
                   const cls = ["wire", live ? "solid" : "", on ? "on" : ""].join(" ");
                   return <path key={r.key} d={wire(w, cy, yOf(i), false)} className={cls} />;
@@ -199,6 +201,7 @@ export default function Stage({ proto, etape, host, port, connected, net, event,
           </svg>
         </div>
 
+        {/* Serveurs */}
         <div className="servers">
           {rows.map((r, i) => r.empty ? <div key={r.key} style={{ height: ROW_H }} aria-hidden="true" /> : (
             <div key={r.key} className={`node server ${r.child ? "child" : ""} ${pulse && i === active ? "on" : ""} ${r.state}`} style={{ height: ROW_H }}>

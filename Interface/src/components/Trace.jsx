@@ -1,12 +1,15 @@
 import { useState } from "react";
 
+// Filtres
 const FILTERS = [["all", "Tout"], ["UDP", "UDP"], ["TCP", "TCP"]];
 
 export default function Trace({ trace, onClear }) {
+  // Déclarations
   const [filter, setFilter] = useState("all");
   const rows = filter === "all" ? trace : trace.filter((e) => e.proto === filter);
   return (
     <section className="trace" aria-label="Trace réseau">
+      {/* En-tête */}
       <header>
         <h2>Trace réseau</h2>
         <div className="seg small" role="group" aria-label="Filtrer par protocole">

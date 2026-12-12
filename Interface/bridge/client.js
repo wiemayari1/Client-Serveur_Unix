@@ -1,8 +1,10 @@
 import { handle, explain } from "./protocol.js";
 
-const s = { etape: null, sock: null, rd: null }; 
-let chain = Promise.resolve();                    
+// Déclarations
+const s = { etape: null, sock: null, rd: null };
+let chain = Promise.resolve();
 
+// Réception des requêtes
 process.on("message", (m) => {
   chain = chain.then(async () => {
     let reply;
@@ -10,5 +12,6 @@ process.on("message", (m) => {
     process.send({ id: m.id, ...reply });
   });
 });
+// Arrêt du client
 process.on("disconnect", () => { s.sock?.destroy(); process.exit(0); });
 process.send({ ready: true, pid: process.pid });

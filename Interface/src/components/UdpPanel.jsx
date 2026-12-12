@@ -1,13 +1,15 @@
 import { useState } from "react";
 
-const NMAX = 100; // NMAX du serveur UDP
+const NMAX = 100;
 
 export default function UdpPanel({ transport, host, port }) {
+  // Déclarations
   const [nmax, setNmax] = useState(NMAX);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [runs, setRuns] = useState([]);
 
+  // Envoi de n au serveur
   async function send() {
     const max = Math.max(1, Math.min(NMAX, Number(nmax) || 1));
     const n = 1 + Math.floor(Math.random() * max);
@@ -23,6 +25,7 @@ export default function UdpPanel({ transport, host, port }) {
     }
   }
 
+  // Statistiques
   const cur = runs[0];
   const stats = cur && {
     min: Math.min(...cur.numbers),
@@ -32,6 +35,7 @@ export default function UdpPanel({ transport, host, port }) {
 
   return (
     <div className="panel udp">
+      {/* Commandes */}
       <div className="col controls">
         <h2>Client UDP</h2>
         <label>NMAX
@@ -43,6 +47,7 @@ export default function UdpPanel({ transport, host, port }) {
         {error && <p className="error" role="alert">{error}</p>}
       </div>
 
+      {/* Résultat */}
       <div className="col result">
         {!cur ? (
           <p className="empty">Aucune réponse pour l’instant.</p>

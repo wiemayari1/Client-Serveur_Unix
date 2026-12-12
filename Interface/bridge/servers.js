@@ -1,19 +1,20 @@
-// Compile (make) et lance les serveurs C du dépôt, tels quels, depuis la racine du projet.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { listeners, programOf } from "./proc.js";
 import { checkPort } from "./protocol.js";
 
+// Déclarations
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const running = new Map(); // "programme:port" -> processus lancé par nous
+const running = new Map();
 
+// Dossier du projet
 export function projectRoot(from) {
   const root = path.resolve(from, "..");
   return fs.existsSync(path.join(root, "Makefile")) && fs.existsSync(path.join(root, "UDP", "serveurUDP.c")) ? root : null;
 }
 
-// quel programme du Makefile, avec quels ports, pour une étape
+// Programme et ports à lancer
 function plan(proto, etape, port) {
   if (proto === "udp") return { target: "udp", prog: "serveurUDP", ports: [port], kind: "udp" };
   const target = { mono: "mono", multiclient: "multiclient", multiservice: "multiservice" }[etape];
@@ -21,12 +22,11 @@ function plan(proto, etape, port) {
   return { target, prog: `serveur_${target}`, ports: etape === "multiservice" ? [0, 1, 2, 3, 4].map((i) => port + i) : [port], kind: "tcp" };
 }
 
-// arrête un serveur lancé par nous, avec ses fils (multiservice en crée un par rôle)
+// Arrêt d'un serveur
 function killTree(child) {
-  try { process.kill(-child.pid, "SIGTERM"); } catch { try { child.kill("SIGTERM"); } catch { /* déjà arrêté */ } }
+  try { process.kill(-child.pid, "SIGTERM"); } catch { try { child.kill("SIGTERM"); } catch { } }
 }
 
-// un AUTRE programme du projet écoute-t-il déjà sur ces ports ? (ex. serveur_mono resté actif après un changement d'étape)
 function otherProgram(p) {
   for (const [port, l] of Object.entries(listeners(p.ports, p.kind))) {
     if (!l.up || !l.pid) continue;
@@ -39,6 +39,7 @@ function otherProgram(p) {
 const isUp = (p) => Object.values(listeners(p.ports, p.kind)).every((l) => l.up);
 const anyUp = (p) => Object.values(listeners(p.ports, p.kind)).some((l) => l.up);
 
+// Lancement du serveur
 export async function startServer(root, { proto, etape, port }) {
   port = checkPort(port, proto === "tcp" && etape === "multiservice" ? 4 : 0);
   const p = plan(proto, etape, port);
@@ -52,6 +53,7 @@ export async function startServer(root, { proto, etape, port }) {
   }
   if (isUp(p)) return { started: false };
   if (anyUp(p)) throw new Error(`Le port ${port} est déjà utilisé par un autre programme.`);
+  // Compilation
   const make = spawnSync("make", ["-C", root, p.target], { encoding: "utf8" });
   if (make.error || make.status !== 0) throw new Error(`Compilation impossible (make ${p.target}) : ${(make.stderr || make.error?.message || "").trim().split("\n").slice(-3).join(" ")}`);
   const key = `${p.prog}:${port}`;
@@ -66,6 +68,7 @@ export async function startServer(root, { proto, etape, port }) {
   throw new Error(`Le serveur ${p.prog} n'écoute pas sur le port ${port}.`);
 }
 
+// Arrêt des serveurs
 export function stopAll() {
   for (const c of running.values()) killTree(c.child);
   running.clear();
