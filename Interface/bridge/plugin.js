@@ -1,8 +1,3 @@
-// Pont entre l'interface (navigateur) et les serveurs C du projet.
-// Démarré avec `npm run dev` : aucune passerelle à lancer à part.
-//   - un WebSocket /bridge pour l'interface (JSON)
-//   - un processus client (client.js) par cadre « Client » (protocole binaire réel)
-//   - compilation (make) et lancement automatiques des serveurs C, ou réutilisation de ceux déjà lancés
 import { WebSocketServer } from "ws";
 import { fork } from "node:child_process";
 import os from "node:os";
@@ -17,7 +12,7 @@ const LOCAL = ["localhost", "127.0.0.1", "::1", "0.0.0.0", os.hostname()];
 
 export default function bridge() {
   const root = projectRoot(path.resolve(here, ".."));
-  const tried = new Set(); // configurations dont le démarrage automatique a échoué (pas de nouvel essai toutes les 3 s)
+  const tried = new Set(); 
 
   async function ensure(m) {
     if (!root || !LOCAL.includes(String(m.host))) return null;
@@ -30,15 +25,15 @@ export default function bridge() {
     if (!httpServer) return;
     const wss = new WebSocketServer({ noServer: true });
     httpServer.on("upgrade", (req, socket, head) => {
-      if (req.url?.split("?")[0] !== "/bridge") return; // le HMR de Vite garde ses propres sockets
+      if (req.url?.split("?")[0] !== "/bridge") return; 
       let ok = true;
       try { if (req.headers.origin) ok = new URL(req.headers.origin).host === req.headers.host; } catch { ok = false; }
-      if (!ok) return socket.destroy(); // un autre site ne doit pas piloter le pont
+      if (!ok) return socket.destroy(); 
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws));
     });
 
     wss.on("connection", (ws) => {
-      const workers = new Map(); // clientId -> { proc, pending: Map(id -> {resolve}) }
+      const workers = new Map(); 
       const reply = (id, body) => ws.readyState === ws.OPEN && ws.send(JSON.stringify({ id, ...body }));
 
       function spawnClient(clientId) {
