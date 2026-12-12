@@ -17,9 +17,9 @@ TPORT    ?= 7000
 # sources
 SRC_serveurUDP         = UDP/serveurUDP.c
 SRC_clientUDP          = UDP/clientUDP.c
-SRC_serveur_mono       = TCP/Mono/serveur.c
-SRC_client_mono        = TCP/Mono/client.c
-SRC_serveur_multiclient   = TCP/MultiClient_MonoServeur/monserveur.c
+SRC_serveur_mono       = TCP/Mono/monoserveur.c
+SRC_client_mono        = TCP/Mono/monoclient.c
+SRC_serveur_multiclient   = TCP/MultiClient_MonoServeur/monoserveur.c
 SRC_client_multiclient    = TCP/MultiClient_MonoServeur/multiclient.c
 SRC_serveur_multiservice  = TCP/MultiClient_MultiServeur/multiserveur.c
 SRC_client_multiservice   = TCP/MultiClient_MultiServeur/multiclient.c

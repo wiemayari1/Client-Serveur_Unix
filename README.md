@@ -5,8 +5,8 @@ Mini-projet **Programmation Système et Réseaux sous UNIX** (sockets en C).
 | Partie | Dossier | Programmes |
 |---|---|---|
 | 1. UDP (mode non connecté) | `UDP/` | `serveurUDP.c`, `clientUDP.c` |
-| 2a. TCP monoclient / monoserveur | `TCP/Mono/` | `serveur.c`, `client.c` |
-| 2b. TCP multiclient / monoserveur | `TCP/MultiClient_MonoServeur/` | `monserveur.c`, `multiclient.c` |
+| 2a. TCP monoclient / monoserveur | `TCP/Mono/` | `monoserveur.c`, `monoclient.c` |
+| 2b. TCP multiclient / monoserveur | `TCP/MultiClient_MonoServeur/` | `monoserveur.c`, `multiclient.c` |
 | 2c. TCP multiclient / multiservice | `TCP/MultiClient_MultiServeur/` | `multiserveur.c`, `multiclient.c` |
 | Interface web (React) | `Interface/` | voir `Interface/README.md` |
 
@@ -30,9 +30,9 @@ make clean           # supprime bin/ et obj/
 |---|---|
 | `UDP/serveurUDP.c` | `serveurUDP` |
 | `UDP/clientUDP.c` | `clientUDP` |
-| `TCP/Mono/serveur.c` | `serveur_mono` |
-| `TCP/Mono/client.c` | `client_mono` |
-| `TCP/MultiClient_MonoServeur/monserveur.c` | `serveur_multiclient` |
+| `TCP/Mono/monoserveur.c` | `serveur_mono` |
+| `TCP/Mono/monoclient.c` | `client_mono` |
+| `TCP/MultiClient_MonoServeur/monoserveur.c` | `serveur_multiclient` |
 | `TCP/MultiClient_MonoServeur/multiclient.c` | `client_multiclient` |
 | `TCP/MultiClient_MultiServeur/multiserveur.c` | `serveur_multiservice` |
 | `TCP/MultiClient_MultiServeur/multiclient.c` | `client_multiservice` |
@@ -140,7 +140,7 @@ Tests communs (à faire dans chaque version) :
 | C3 | Choix 1 | Date et heure, identiques à la commande `date` |
 | C4 | Choix 2 avec `.` | Fichiers de la racine : `Makefile`, `TCP`, `UDP`, `Interface`... |
 | C5 | Choix 2 avec `UDP` | `Liste des fichiers de UDP :` puis `serveurUDP.c`, `clientUDP.c`... |
-| C6 | Choix 2 avec `TCP/Mono` | `serveur.c`, `client.c` |
+| C6 | Choix 2 avec `TCP/Mono` | `monoserveur.c`, `monoclient.c` |
 | C7 | Choix 2 avec un répertoire inexistant | `Erreur ouverture repertoire.` |
 | C8 | Choix 2 avec `..` ou `/etc` | `Acces refuse a ce repertoire.` |
 | C9 | Choix 3 avec `Makefile` | Contenu du fichier |
